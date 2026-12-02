@@ -1,329 +1,323 @@
 <!DOCTYPE html>
 
-<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"secondary-container":"#393c39","on-secondary-fixed":"#3d403d","on-primary-container":"#5ae9ac","on-tertiary-fixed":"#444d2e","primary-fixed-dim":"#5fedb0","on-tertiary-container":"#515a3a","on-secondary-container":"#bdc0bc","surface-container-low":"#131316","on-secondary-fixed-variant":"#595c59","secondary-fixed":"#e1e3df","surface-bright":"#2b2c32","surface-dim":"#0e0e10","secondary":"#9c9f9b","on-error":"#490106","error-container":"#7f2927","on-tertiary-fixed-variant":"#606a48","secondary-fixed-dim":"#d3d5d1","background":"#0e0e10","on-secondary":"#1e211f","on-primary":"#004a31","outline":"#75757c","inverse-on-surface":"#565457","tertiary-fixed":"#eef9cd","surface-container-high":"#1f1f24","on-surface":"#e7e4ec","on-surface-variant":"#acaab1","surface-container-lowest":"#000000","surface-variant":"#25252b","on-primary-fixed-variant":"#006947","on-error-container":"#ff9993","error-dim":"#bb5551","tertiary-fixed-dim":"#dfeac0","surface-tint":"#4edea3","on-background":"#e7e4ec","secondary-dim":"#9c9f9b","primary-fixed":"#6ffbbe","inverse-primary":"#006d4a","on-tertiary":"#596342","surface-container":"#19191d","primary":"#4edea3","tertiary":"#f4fed3","tertiary-container":"#e5f0c5","surface":"#0e0e10","outline-variant":"#47474e","primary-container":"#005236","on-primary-fixed":"#004930","error":"#ee7d77","primary-dim":"#3cd096","tertiary-dim":"#dfeac0","inverse-surface":"#fcf8fb","surface-container-highest":"#25252b"},borderRadius:{DEFAULT:"0.125rem",lg:"0.25rem",xl:"0.5rem",full:"0.75rem"},spacing:{},fontFamily:{headline:["Inter"],display:["Inter"],body:["Inter"],label:["Public Sans"],mono:["JetBrains Mono","monospace"]},fontSize:{}}}}</script></head><body class="bg-surface font-body text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 left-0 right-0 h-9 z-50 bg-surface-container border-b border-outline-variant flex items-center justify-between px-3 text-xs"><div class="flex items-center gap-3"><div class="flex items-center gap-2 pr-3 border-r border-outline-variant"><div class="w-5 h-5 rounded-sm bg-primary-container border border-primary flex items-center justify-center"><span class="text-[10px] font-mono font-bold text-primary tracking-wider">▲</span></div><span class="font-mono font-bold tracking-widest text-on-surface text-xs uppercase">Ark</span></div><div class="flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-mono text-on-surface hover:border-outline cursor-pointer transition-colors"><span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span><span>prod-core</span><span class="material-symbols-outlined text-[13px] text-on-surface-variant leading-none">expand_more</span></div></div><div class="flex-1 max-w-lg mx-4"><div class="w-full h-6 px-2 rounded-sm bg-surface-container-lowest border border-outline-variant flex items-center justify-between text-on-surface-variant hover:border-outline transition-colors cursor-pointer"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-[14px]">search</span><span class="font-mono text-[11px]">Jump to VM, IP, VLAN, or command...</span></div><kbd class="px-1 py-0.2 bg-surface-container-high rounded-sm text-[10px] font-mono text-on-surface border border-outline-variant leading-tight">⌘K</kbd></div></div><div class="flex items-center gap-2.5"><div class="flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant font-mono text-[11px]"><span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-primary"></span></span><span class="text-on-surface-variant">Synced rev:</span><span class="text-primary font-semibold">7c4e1a</span></div><button class="flex items-center gap-1 h-6 px-2 rounded-sm bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-bright hover:border-outline font-mono text-[11px] transition-colors"><span class="material-symbols-outlined text-[13px] leading-none text-on-surface-variant">history</span><span>Audit &amp; Rollback</span></button><div class="pl-2 border-l border-outline-variant"><div class="w-6 h-6 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[14px]">person</span></div></div></div></header><aside class="fixed left-0 top-9 bottom-0 w-[220px] bg-surface-container border-r border-outline-variant z-40 flex flex-col justify-between select-none"><div class="p-2 flex flex-col gap-4"><div class="flex flex-col gap-1"><div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-on-surface-variant uppercase">Core</div><nav class="flex flex-col gap-0.5" data-active-classes="bg-primary-container text-on-primary-container border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="workloads" href="#"><span class="material-symbols-outlined text-[15px]">deployed_code</span><span>Workloads</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="networks" href="#"><span class="material-symbols-outlined text-[15px]">lan</span><span>Networks</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="storage" href="#"><span class="material-symbols-outlined text-[15px]">hard_drive</span><span>Storage</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="nodes" href="#"><span class="material-symbols-outlined text-[15px]">hub</span><span>Nodes</span></a></nav></div><div class="flex flex-col gap-1"><div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-on-surface-variant uppercase">Extensions</div><nav class="flex flex-col gap-0.5" data-active-classes="bg-primary-container text-on-primary-container border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="external-dns-dhcp" href="#"><span class="material-symbols-outlined text-[15px]">dns</span><span>External DNS/DHCP</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="kata-faas" href="#"><span class="material-symbols-outlined text-[15px]">bolt</span><span>Kata FaaS</span></a></nav></div></div><div class="p-2.5 border-t border-outline-variant bg-surface-container-low"><div class="flex items-center justify-between mb-1.5"><span class="text-[10px] font-mono text-on-surface-variant uppercase tracking-wider">Cluster Health</span><span class="text-[10px] font-mono font-semibold text-primary">100% OK</span></div><div class="w-full bg-surface-container-high h-1 rounded-sm overflow-hidden mb-2"><div class="bg-primary h-full w-full"></div></div><div class="flex items-center justify-between text-[11px] font-mono text-on-surface"><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-on-surface-variant">dns</span><span>4 Nodes</span></div><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-on-surface-variant">memory</span><span>98 vCPU</span></div></div></div></aside><div class="pl-[220px]"><main class="pt-9 min-h-screen bg-surface"><div class="flex flex-col w-full relative min-h-[calc(100vh-2.25rem)] select-none">
-<!-- DIMMED BACKGROUND CONSOLE SHELL -->
-<div class="absolute inset-0 opacity-20 pointer-events-none filter blur-[0.5px] p-6 space-y-5 overflow-hidden">
-<!-- Top Dimmed Filter / Stat Toolbar -->
-<div class="flex items-center justify-between border-b border-[#27272a] pb-4">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"error-container":"#7f2737","tertiary-fixed":"#dbdafb","on-tertiary-fixed":"#393953","secondary-container":"#004059","on-tertiary-container":"#4c4c67","tertiary-container":"#dbdafb","inverse-primary":"#6e3bd7","inverse-on-surface":"#565457","surface-variant":"#25252b","secondary-fixed":"#c4e7ff","background":"#0e0e10","primary-fixed":"#e9ddff","on-error":"#490013","on-secondary-fixed-variant":"#006286","secondary-dim":"#05a9e3","on-error-container":"#ff97a3","on-tertiary":"#54546f","error-dim":"#b95463","on-tertiary-fixed-variant":"#555571","outline":"#75757c","secondary":"#22b1ec","on-secondary-container":"#63caff","surface":"#0e0e10","surface-tint":"#d0bcff","surface-container-low":"#131316","on-secondary-fixed":"#00445e","on-primary-fixed-variant":"#6a37d4","tertiary-fixed-dim":"#cdccec","on-secondary":"#002b3d","tertiary-dim":"#cdccec","on-surface":"#e7e4ec","on-primary-container":"#d9c8ff","inverse-surface":"#fcf8fb","on-surface-variant":"#acaab1","error":"#ec7c8a","primary-fixed-dim":"#ddcdff","surface-container-high":"#1f1f24","surface-bright":"#2b2c32","on-primary-fixed":"#4d00b7","outline-variant":"#47474e","secondary-fixed-dim":"#a2dcff","surface-container-highest":"#25252b","on-primary":"#4e03b8","surface-container":"#19191d","surface-dim":"#0e0e10","on-background":"#e7e4ec","tertiary":"#ebe9ff","primary-dim":"#c4acff","surface-container-lowest":"#000000","primary-container":"#5516be","primary":"#d0bcff"},borderRadius:{"DEFAULT":"0.125rem","lg":"0.25rem","xl":"0.5rem","full":"0.75rem"},spacing:{},fontFamily:{headline:["Inter"],display:["Inter"],body:["Inter"],label:["Public Sans"],mono:["JetBrains Mono","monospace"]},fontSize:{}}}}</script></head><body class="bg-surface font-body text-on-surface antialiased"><header class="fixed top-0 left-0 right-0 h-9 z-50 bg-surface-container border-b border-surface-variant px-3 flex items-center justify-between text-xs select-none"><div class="flex items-center gap-2.5"><img alt="Ark Logo" class="h-4 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrAX5SdoToQFxXDvjx48VxI6x092Ag7zwiOu-CBTCag_NWLoagyqIHGiIKpBAUOzAyQpvrK-ytaAKTIhjxSS1CVEtrluweiXr6BKh-k-sMriJyTDJ0zF40cLCFjHtDFt0fU73kUKA3erqbdcEB5d7FU5Tb8pZKm5s4ofQk-OkQ_Fqd35FTwX-9b5vhexBc1N5MGiog1gcPxKky7sM0hG8-tCm6A07KwrQ_A9eACOgbdR"/><span class="font-headline font-bold text-on-surface tracking-wider text-xs">ARK</span><div class="h-3 w-px bg-outline-variant"></div><div class="flex items-center gap-1 text-on-surface-variant hover:text-on-surface cursor-pointer text-xs font-mono"><span class="text-on-surface font-medium">prod-core</span><span class="material-symbols-outlined text-[14px] text-on-surface-variant">expand_more</span></div></div><div class="hidden md:flex items-center justify-between w-96 bg-surface-container-lowest border border-surface-variant rounded-lg px-2.5 py-0.5 text-on-surface-variant text-xs font-mono"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-[14px] text-outline">search</span><span class="text-outline text-xs">Jump to VM, IP, VLAN, or command...</span></div><kbd class="bg-surface-container-high text-on-surface-variant px-1 py-0.5 rounded-lg text-[10px] font-mono border border-surface-variant">⌘K</kbd></div><div class="flex items-center gap-3"><div class="flex items-center gap-1.5 font-mono text-xs text-on-surface-variant"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span><span>Synced · #7c4e1a</span></div><button class="border border-outline-variant bg-surface-container-high hover:bg-surface-variant hover:text-on-surface text-on-surface-variant px-2 py-0.5 rounded-lg text-[11px] font-mono transition-colors" type="button">[Audit &amp; Rollback]</button><div class="w-5 h-5 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[14px]">person</span></div></div></header><aside class="fixed left-0 top-9 bottom-0 w-[220px] bg-surface-container border-r border-surface-variant z-40 flex flex-col justify-between py-2.5 select-none"><div class="flex flex-col"><div class="px-3 mb-1 text-[10px] tracking-wider text-outline font-mono font-semibold uppercase">[CORE]</div><nav class="flex flex-col" data-active-classes="bg-primary-container text-on-primary-container font-medium border-l-2 border-primary rounded-none"><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="workloads" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">memory</span>Workloads</span><span class="font-mono text-[10px] text-outline">24</span></a><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="networks" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">hub</span>Networks</span><span class="font-mono text-[10px] text-outline">8</span></a><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="storage" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">dns</span>Storage</span><span class="font-mono text-[10px] text-outline">4.2TB</span></a><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="nodes" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">deployed_code</span>Nodes</span><span class="font-mono text-[10px] text-outline">6</span></a></nav><div class="px-3 mt-4 mb-1 text-[10px] tracking-wider text-outline font-mono font-semibold uppercase">[EXTENSIONS]</div><nav class="flex flex-col" data-active-classes="bg-primary-container text-on-primary-container font-medium border-l-2 border-primary rounded-none"><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="external-dns-dhcp" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">alt_route</span>External DNS/DHCP</span></a><a class="px-3 py-1.5 flex items-center justify-between text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-body" data-path="kata-faas" href="#"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[15px]">bolt</span>Kata FaaS</span></a></nav></div><div class="px-3 pt-3 border-t border-surface-variant flex flex-col gap-1.5"><div class="flex items-center justify-between text-[11px]"><span class="text-on-surface-variant font-body">Cluster Health</span><span class="text-secondary font-mono font-semibold text-[11px]">100% OK</span></div><div class="h-1 w-full bg-surface-container-highest rounded-lg overflow-hidden"><div class="h-full w-full bg-secondary rounded-lg"></div></div><div class="text-[10px] font-mono text-outline tracking-tight mt-0.5">ark-kernel v4.19-oxide</div></div></aside><div class="pl-[220px]"><main class="relative pt-9 w-full min-h-screen bg-surface"><div class="flex flex-col w-full relative select-none font-body">
+<!-- DIMMED BACKGROUND SHELL: ARK CLOUD OS WORKLOADS CONSOLE (5 ZONES) -->
+<div class="w-full min-h-[calc(100vh-2.25rem)] bg-[#09090b] flex flex-col pointer-events-none filter blur-[1px] opacity-40">
+<!-- Top Action / Metric Bar -->
+<div class="h-10 border-b border-[#27272a] bg-[#111114] px-4 flex items-center justify-between">
 <div class="flex items-center gap-3">
-<span class="font-headline-lg text-headline-lg text-zinc-300">Compute Workloads</span>
-<span class="px-2 py-0.5 rounded-[4px] bg-[#1f1f24] border border-[#27272a] font-code-md text-code-md text-[#38BDF8]">34 Active VMs</span>
+<span class="text-xs font-semibold text-white tracking-wide">Workloads Console</span>
+<span class="text-[10px] font-mono bg-[#1f1f23] text-[#38bdf8] border border-[#38bdf8]/30 px-1.5 py-0.5 rounded-[4px]">24 RUNNING</span>
+<span class="text-[10px] font-mono text-[#71717a]">0 FAILING</span>
 </div>
-<div class="flex items-center gap-2">
-<div class="h-7 w-48 bg-[#18181b] border border-[#27272a] rounded-[4px]"></div>
-<div class="h-7 w-20 bg-[#27272a] rounded-[4px]"></div>
-</div>
-</div>
-<!-- Dimmed Workload Table -->
-<div class="w-full border border-[#27272a] rounded-[4px] bg-[#131316] overflow-hidden">
-<div class="grid grid-cols-6 px-4 py-2 bg-[#18181b] border-b border-[#27272a] text-zinc-500 font-code-md text-[11px] uppercase tracking-wider">
-<span>Instance</span>
-<span>Status</span>
-<span>IP Address</span>
-<span>Node</span>
-<span>VCPU / MEM</span>
-<span class="text-right">Uptime</span>
-</div>
-<div class="divide-y divide-[#27272a]/60 font-code-md text-code-md text-zinc-400">
-<div class="grid grid-cols-6 px-4 py-2.5 items-center">
-<span class="text-zinc-200">vm-api-02</span>
-<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8] mr-2"></span>Running</span>
-<span>10.20.1.14</span>
-<span>ark-node-02</span>
-<span>8 / 16 GiB</span>
-<span class="text-right">14m</span>
-</div>
-<div class="grid grid-cols-6 px-4 py-2.5 items-center">
-<span class="text-zinc-200">vm-db-primary-01</span>
-<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8] mr-2"></span>Running</span>
-<span>10.20.1.8</span>
-<span>ark-node-01</span>
-<span>32 / 128 GiB</span>
-<span class="text-right">4d 12h</span>
-</div>
-<div class="grid grid-cols-6 px-4 py-2.5 items-center">
-<span class="text-zinc-200">vm-gpu-03</span>
-<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#F43F5E] mr-2"></span>Degraded</span>
-<span>10.20.2.40</span>
-<span>ark-node-04</span>
-<span>16 / 64 GiB</span>
-<span class="text-right">1h 04m</span>
-</div>
-<div class="grid grid-cols-6 px-4 py-2.5 items-center">
-<span class="text-zinc-200">vm-ingress-01</span>
-<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8] mr-2"></span>Running</span>
-<span>10.20.0.2</span>
-<span>ark-node-01</span>
-<span>4 / 8 GiB</span>
-<span class="text-right">18d</span>
-</div>
-<div class="grid grid-cols-6 px-4 py-2.5 items-center">
-<span class="text-zinc-200">vm-redis-cache-01</span>
-<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8] mr-2"></span>Running</span>
-<span>10.20.1.33</span>
-<span>ark-node-03</span>
-<span>8 / 32 GiB</span>
-<span class="text-right">3d 21h</span>
+<div class="flex items-center gap-6 font-mono text-xs text-[#a1a1aa]">
+<span>CPU Allocated: <strong class="text-white">68% (98/144)</strong></span>
+<span>RAM: <strong class="text-white">412 GiB / 768 GiB</strong></span>
+<span>IOPS: <strong class="text-[#38bdf8]">42.8k</strong></span>
 </div>
 </div>
+<!-- Middle Work Area: Main Grid + Right Inspector -->
+<div class="flex-1 flex overflow-hidden">
+<!-- Zone 1 & 2: Primary Workloads Grid -->
+<div class="flex-1 flex flex-col border-r border-[#27272a]">
+<!-- Table Header -->
+<div class="h-8 bg-[#141417] border-b border-[#27272a] px-4 grid grid-cols-12 items-center text-[11px] font-mono text-[#71717a]">
+<span class="col-span-3">WORKLOAD NAME</span>
+<span class="col-span-2">TYPE &amp; ENGINE</span>
+<span class="col-span-2">IP &amp; SUBNET</span>
+<span class="col-span-2">NODE</span>
+<span class="col-span-2">STATUS</span>
+<span class="col-span-1 text-right">UPTIME</span>
+</div>
+<!-- Table Rows -->
+<div class="divide-y divide-[#27272a] font-mono text-xs text-[#a1a1aa]">
+<div class="h-8 px-4 grid grid-cols-12 items-center bg-[#18181b]/60">
+<span class="col-span-3 text-white font-medium flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>vm-api-02</span>
+<span class="col-span-2 text-[#71717a]">KVM (x86_64)</span>
+<span class="col-span-2 text-[#e4e4e7]">10.20.1.14</span>
+<span class="col-span-2">ark-node-02</span>
+<span class="col-span-2 text-[#38bdf8]">● Synced</span>
+<span class="col-span-1 text-right text-[#71717a]">14m</span>
+</div>
+<div class="h-8 px-4 grid grid-cols-12 items-center">
+<span class="col-span-3 text-white font-medium flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>vm-db-primary-01</span>
+<span class="col-span-2 text-[#71717a]">KVM (x86_64)</span>
+<span class="col-span-2 text-[#e4e4e7]">10.20.1.08</span>
+<span class="col-span-2">ark-node-01</span>
+<span class="col-span-2 text-[#38bdf8]">● Synced</span>
+<span class="col-span-1 text-right text-[#71717a]">38d</span>
+</div>
+<div class="h-8 px-4 grid grid-cols-12 items-center">
+<span class="col-span-3 text-white font-medium flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#fbbf24]"></span>vm-gpu-03</span>
+<span class="col-span-2 text-[#71717a]">PCIe Pass (H100)</span>
+<span class="col-span-2 text-[#e4e4e7]">10.20.1.92</span>
+<span class="col-span-2">ark-node-05</span>
+<span class="col-span-2 text-[#fbbf24]">● Reconciling</span>
+<span class="col-span-1 text-right text-[#71717a]">2d</span>
+</div>
+<div class="h-8 px-4 grid grid-cols-12 items-center">
+<span class="col-span-3 text-white font-medium flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>faas-image-worker</span>
+<span class="col-span-2 text-[#71717a]">Kata Container</span>
+<span class="col-span-2 text-[#e4e4e7]">10.20.3.11</span>
+<span class="col-span-2">ark-node-03</span>
+<span class="col-span-2 text-[#38bdf8]">● Synced</span>
+<span class="col-span-1 text-right text-[#71717a]">19h</span>
 </div>
 </div>
-<!-- HEAVY OVERLAY BACKDROP -->
-<div class="fixed inset-0 bg-[#09090b]/85 z-40 backdrop-blur-[1px] flex items-center justify-center p-6">
-<!-- CENTERED TIME-MACHINE MODAL -->
-<div class="w-[980px] h-[680px] bg-[#18181b] border border-[#27272a] rounded-[4px] flex flex-col z-50 overflow-hidden text-zinc-100 select-text">
+<!-- Zone 4: Serial Console Stream (Bottom) -->
+<div class="mt-auto h-40 border-t border-[#27272a] bg-[#09090b] p-3 font-mono text-[11px] text-[#71717a] flex flex-col justify-end">
+<div class="text-[#3f3f46] mb-1">[SERIAL /dev/ttyS0 - ark-kernel v4.19-oxide init stream]</div>
+<div>[  +0.002819] ark-vmm: vcpu0 assigned to physical core #14</div>
+<div>[  +0.010411] virtio_net: link UP, eth0 10.20.1.14 mtu 9000</div>
+<div class="text-[#38bdf8]">[  +0.048991] guest agent handshake ACK #7c4e1a ok</div>
+</div>
+</div>
+<!-- Zone 5: Right Inspector Panel -->
+<div class="w-[320px] bg-[#141417] flex flex-col p-4 border-l border-[#27272a] font-mono text-xs">
+<div class="text-[#71717a] uppercase text-[10px] tracking-wider mb-2">TELEMETRY &amp; STATE</div>
+<div class="bg-[#18181b] p-3 rounded-[4px] border border-[#27272a] mb-3">
+<div class="text-white font-semibold">vm-api-02.ark.internal</div>
+<div class="text-[#71717a] text-[11px] mt-0.5">UUID: 8bfa2e41-6921-4dcb-9477</div>
+</div>
+</div>
+</div>
+</div>
+<!-- HEAVY SOLID BACKDROP (#09090b at 85% opacity) -->
+<div class="fixed inset-0 top-9 bg-[#09090b]/85 z-50 flex items-center justify-center p-6 backdrop-blur-[2px]">
+<!-- CENTERED MODAL DIALOG ("Activity & Rollback Time-Machine") -->
+<div class="w-[980px] h-[680px] bg-[#18181b] border border-[#27272a] rounded-[4px] flex flex-col overflow-hidden text-xs text-[#a1a1aa] shadow-none">
 <!-- MODAL HEADER -->
-<div class="h-12 bg-[#141416] border-b border-[#27272a] px-4 flex items-center justify-between flex-shrink-0">
-<!-- Left Title -->
+<div class="h-12 bg-[#18181b] px-4 flex items-center justify-between border-b border-[#27272a] shrink-0">
+<!-- Header Left -->
 <div class="flex items-center gap-2.5">
-<div class="w-6 h-6 rounded-[4px] bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center text-[#8B5CF6]">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
-<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
+<div class="w-6 h-6 rounded-[4px] bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center text-[#A78BFA]">
+<span class="material-symbols-outlined text-[16px]">history</span>
 </div>
-<span class="font-headline-sm text-headline-sm text-zinc-100 tracking-tight font-semibold">Activity &amp; Rollback Time-Machine</span>
-<span class="px-1.5 py-0.5 rounded-[4px] bg-[#1f1f24] border border-[#27272a] font-code-md text-[10px] text-zinc-400">STATE JOURNAL</span>
+<span class="font-semibold text-white text-sm">Activity &amp; Rollback Time-Machine</span>
+<span class="px-2 py-0.5 rounded-[4px] bg-[#27272a] text-[#d4d4d8] font-mono text-[11px]">148 Events</span>
 </div>
-<!-- Right Controls & Search -->
+<!-- Header Center-Right -->
 <div class="flex items-center gap-2.5">
-<div class="relative">
-<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 text-[14px]">search</span>
-<input class="w-64 h-7 pl-7 pr-2.5 bg-[#09090b] border border-[#27272a] rounded-[4px] font-code-md text-code-md text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#8B5CF6]" placeholder="Filter by action, VM, IP, or actor..." type="text"/>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-[14px] text-[#71717a] absolute left-2.5 pointer-events-none">search</span>
+<input class="bg-[#09090b] border border-[#27272a] text-[#f4f4f5] pl-8 pr-3 py-1.5 rounded-[4px] w-64 placeholder-[#71717a] font-mono text-xs focus:outline-none focus:border-[#3f3f46]" placeholder="Filter by action, VM, IP, or actor..." type="text"/>
 </div>
-<div class="relative">
-<select class="h-7 px-2.5 bg-[#111114] border border-[#27272a] rounded-[4px] font-label-sm text-label-sm text-zinc-300 focus:outline-none focus:border-[#8B5CF6] cursor-pointer appearance-none pr-6">
-<option>All Actions</option>
-<option>Compute (VMs)</option>
-<option>Networking (IP/VLAN)</option>
-<option>Storage (Volumes)</option>
-<option>Rollbacks &amp; Faults</option>
-</select>
-<span class="material-symbols-outlined absolute right-1.5 top-1/2 -translate-y-1/2 text-zinc-500 text-[13px] pointer-events-none">expand_more</span>
-</div>
-<button class="w-7 h-7 flex items-center justify-center rounded-[4px] text-zinc-400 hover:text-white hover:bg-[#27272a] transition-colors ml-1" title="Close Time-Machine">
-<span class="material-symbols-outlined text-[17px]">close</span>
+<button class="bg-[#111114] border border-[#27272a] px-2.5 py-1.5 rounded-[4px] text-xs text-[#d4d4d8] hover:border-[#3f3f46] flex items-center gap-1 font-mono" type="button">
+<span>All Actions</span>
+<span class="text-[10px] text-[#71717a]">▾</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-[#71717a] hover:text-white rounded-[4px] hover:bg-[#27272a] transition-colors ml-1" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
 </button>
 </div>
 </div>
-<!-- MODAL BODY (SPLIT VIEW) -->
+<!-- MODAL BODY -->
 <div class="flex-1 flex overflow-hidden">
-<!-- LEFT PANE: ACTIVITY TIMELINE (360px wide) -->
-<div class="w-[360px] bg-[#141416] border-r border-[#27272a] flex flex-col flex-shrink-0">
-<div class="px-4 py-2.5 border-b border-[#27272a] flex items-center justify-between bg-[#111114]">
-<span class="font-code-md text-[11px] font-medium tracking-wider text-zinc-500 uppercase">Activity Timeline</span>
-<span class="font-code-md text-[10px] text-zinc-400">5 REVISIONS</span>
+<!-- LEFT PANE: ACTIVITY TIMELINE (w-[360px]) -->
+<div class="w-[360px] border-r border-[#27272a] flex flex-col bg-[#141417] shrink-0">
+<div class="px-3.5 py-2.5 border-b border-[#27272a] flex justify-between items-center text-[10px] font-mono tracking-wider text-[#71717a] uppercase">
+<span>ACTIVITY TIMELINE</span>
+<span class="flex items-center gap-1.5 text-[#38bdf8]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] animate-pulse"></span>
+              LIVE STREAM
+            </span>
 </div>
-<div class="flex-1 overflow-y-auto divide-y divide-[#27272a]/60">
-<!-- Row 1 (SELECTED) -->
-<div class="p-3 bg-[#8B5CF6]/[0.08] border-l-[4px] border-[#8B5CF6] cursor-pointer transition-colors relative">
-<div class="flex items-center justify-between mb-1.5">
+<!-- Timeline Items List -->
+<div class="flex-1 overflow-y-auto divide-y divide-[#27272a]">
+<!-- ITEM 1 (SELECTED) -->
+<div class="p-3 bg-[#1c1926] border-l-2 border-[#8B5CF6] cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-1">
 <div class="flex items-center gap-1.5 flex-wrap">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">+ Create VM</span>
-<span class="bg-[#2e1065] text-[#A78BFA] border border-[#7c3aed]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">+ Attach Floating IP</span>
+<span class="bg-[#8B5CF6]/20 text-[#A78BFA] border border-[#8B5CF6]/30 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">+ Create VM</span>
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">+ Attach Floating IP</span>
 </div>
-<span class="font-code-md text-[10px] text-[#38BDF8] bg-[#0c4a6e]/50 border border-[#0284c7]/40 px-1.5 py-0.2 rounded-[4px]">Applied</span>
+<span class="px-1.5 py-0.5 rounded-[2px] bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/40 font-mono text-[10px]">Applied</span>
 </div>
-<div class="font-body-md text-body-md font-medium text-white mb-1 leading-snug">
+<div class="text-white font-medium text-xs mt-1 leading-snug">
                 vm-api-02 provisioned with Floating IP
               </div>
-<div class="flex items-center justify-between font-code-md text-[11px] text-zinc-400">
+<div class="font-mono text-[11px] text-[#a1a1aa] mt-1.5 flex items-center justify-between">
 <span>admin@ark · 14m ago</span>
-<span class="text-zinc-300">#7c4e1a</span>
+<span class="text-[#71717a]">#7c4e1a</span>
 </div>
 </div>
-<!-- Row 2 -->
-<div class="p-3 hover:bg-[#1f1f24]/50 border-l-[4px] border-transparent cursor-pointer transition-colors">
-<div class="flex items-center justify-between mb-1.5">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">+ Add NIC</span>
-<span class="font-code-md text-[10px] text-[#38BDF8] bg-[#0c4a6e]/40 border border-[#0284c7]/30 px-1.5 py-0.2 rounded-[4px]">Applied</span>
+<!-- ITEM 2 -->
+<div class="p-3 hover:bg-[#18181b] transition-colors cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">+ Add NIC</span>
+<span class="px-1.5 py-0.5 rounded-[2px] bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/40 font-mono text-[10px]">Applied</span>
 </div>
-<div class="font-body-md text-body-md text-zinc-200 mb-1 leading-snug">
+<div class="text-[#e4e4e7] font-medium text-xs mt-1 leading-snug">
                 Added eth1 (vlan-30-repl) to vm-db-primary-01
               </div>
-<div class="flex items-center justify-between font-code-md text-[11px] text-zinc-400">
-<span>ops@ark · 42m ago</span>
-<span class="text-zinc-500">#6b2f90</span>
+<div class="font-mono text-[11px] text-[#71717a] mt-1.5 flex items-center justify-between">
+<span>ark-orchestrator · 38m ago</span>
+<span>#8b2f90</span>
 </div>
 </div>
-<!-- Row 3: Auto-Reverted -->
-<div class="p-3 hover:bg-[#1f1f24]/50 border-l-[4px] border-transparent cursor-pointer transition-colors bg-[#181014]/40">
-<div class="flex items-center justify-between mb-1.5">
-<span class="bg-[#4c0519] text-[#F43F5E] border border-[#be123c]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">Auto-Reverted</span>
-<span class="font-code-md text-[10px] text-[#F43F5E] bg-[#4c0519]/60 border border-[#be123c]/40 px-1.5 py-0.2 rounded-[4px]">Reverted</span>
+<!-- ITEM 3 (Auto-Reverted) -->
+<div class="p-3 hover:bg-[#18181b] transition-colors cursor-pointer bg-[#181014]/50">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">Auto-Reverted</span>
+<span class="px-1.5 py-0.5 rounded-[2px] bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40 font-mono text-[10px]">Reverted</span>
 </div>
-<div class="font-body-md text-body-md text-zinc-300 mb-1 leading-snug">
+<div class="text-[#e4e4e7] font-medium text-xs mt-1 leading-snug">
                 Resize GPU on vm-gpu-03 (Insufficient PCIe)
               </div>
-<div class="flex items-center justify-between font-code-md text-[11px] text-zinc-500">
+<div class="font-mono text-[11px] text-[#71717a] mt-1.5 flex items-center justify-between">
 <span>ark-watchdog · 1h ago</span>
-<span>#5a1d04</span>
+<span>#1f94c2</span>
 </div>
 </div>
-<!-- Row 4 -->
-<div class="p-3 hover:bg-[#1f1f24]/50 border-l-[4px] border-transparent cursor-pointer transition-colors">
-<div class="flex items-center justify-between mb-1.5">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">+ Create Network</span>
-<span class="font-code-md text-[10px] text-[#38BDF8] bg-[#0c4a6e]/40 border border-[#0284c7]/30 px-1.5 py-0.2 rounded-[4px]">Applied</span>
+<!-- ITEM 4 -->
+<div class="p-3 hover:bg-[#18181b] transition-colors cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">+ Create Network</span>
+<span class="px-1.5 py-0.5 rounded-[2px] bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/40 font-mono text-[10px]">Applied</span>
 </div>
-<div class="font-body-md text-body-md text-zinc-200 mb-1 leading-snug">
+<div class="text-[#e4e4e7] font-medium text-xs mt-1 leading-snug">
                 Created VPC prod-vpc &amp; Subnet 10.20.2.0/24 (VLAN 30)
               </div>
-<div class="flex items-center justify-between font-code-md text-[11px] text-zinc-400">
-<span>admin@ark · 3h ago</span>
-<span class="text-zinc-500">#4e9012</span>
+<div class="font-mono text-[11px] text-[#71717a] mt-1.5 flex items-center justify-between">
+<span>devops-lead@ark · 3h ago</span>
+<span>#3e1b78</span>
 </div>
 </div>
-<!-- Row 5 -->
-<div class="p-3 hover:bg-[#1f1f24]/50 border-l-[4px] border-transparent cursor-pointer transition-colors">
-<div class="flex items-center justify-between mb-1.5">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] leading-tight">+ Attach Volume</span>
-<span class="font-code-md text-[10px] text-[#38BDF8] bg-[#0c4a6e]/40 border border-[#0284c7]/30 px-1.5 py-0.2 rounded-[4px]">Applied</span>
+<!-- ITEM 5 -->
+<div class="p-3 hover:bg-[#18181b] transition-colors cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium">+ Attach Volume</span>
+<span class="px-1.5 py-0.5 rounded-[2px] bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/40 font-mono text-[10px]">Applied</span>
 </div>
-<div class="font-body-md text-body-md text-zinc-200 mb-1 leading-snug">
+<div class="text-[#e4e4e7] font-medium text-xs mt-1 leading-snug">
                 Attached 200 GiB NVMe vol-db-01 to vm-db-primary-01
               </div>
-<div class="flex items-center justify-between font-code-md text-[11px] text-zinc-400">
-<span>ops@ark · 6h ago</span>
-<span class="text-zinc-500">#3f1a8c</span>
+<div class="font-mono text-[11px] text-[#71717a] mt-1.5 flex items-center justify-between">
+<span>admin@ark · 5h ago</span>
+<span>#9a4c11</span>
 </div>
 </div>
 </div>
 </div>
-<!-- RIGHT PANE: DETAIL INSPECTION (620px) -->
-<div class="flex-1 bg-[#18181b] p-5 overflow-y-auto flex flex-col">
-<!-- Top Event Header -->
-<div class="border-b border-[#27272a] pb-4 flex-shrink-0">
+<!-- RIGHT PANE: DETAILED APPLIED CHANGES & ROLLBACK PREVIEW -->
+<div class="flex-1 flex flex-col bg-[#18181b] overflow-y-auto p-4">
+<div class="text-[10px] font-mono uppercase tracking-wider text-[#71717a] mb-2">
+            APPLIED CHANGES (4 ACTIONS)
+          </div>
+<!-- Event Header Box -->
+<div class="bg-[#111114] border border-[#27272a] rounded-[4px] p-3 mb-3">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-2.5">
-<h2 class="font-headline-sm text-[16px] leading-[22px] font-semibold text-white">Create VM &amp; Attach Floating IP</h2>
-<span class="bg-[#27272a] text-zinc-300 px-2 py-0.5 rounded-[4px] font-code-md text-code-md border border-[#3f3f46]/50">#7c4e1a</span>
+<span class="font-semibold text-white text-sm">Create VM &amp; Attach Floating IP</span>
+<span class="font-mono text-xs bg-[#27272a] text-[#e4e4e7] px-2 py-0.5 rounded-[2px]">#7c4e1a</span>
 </div>
-<span class="font-code-md text-code-md text-zinc-400">Revision Epoch: 1714829312</span>
-</div>
-<div class="font-code-md text-[11px] text-zinc-400 flex items-center gap-3 mt-2 flex-wrap">
-<span>Actor: <span class="text-zinc-200">admin@ark</span></span>
-<span class="text-zinc-600">·</span>
-<span>Source: <span class="text-zinc-200">192.168.10.5</span></span>
-<span class="text-zinc-600">·</span>
-<span class="flex items-center gap-1">
-                Pre-flight 0.8ms 
-                <span class="text-[#38BDF8] font-semibold">✓</span>
-</span>
-<span class="text-zinc-600">·</span>
-<span class="flex items-center gap-1">
-                Validation 14ms 
-                <span class="text-[#38BDF8] font-semibold">✓</span>
-</span>
+<div class="mt-2 pt-2 border-t border-[#27272a] flex items-center flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#a1a1aa]">
+<span>Actor: <strong class="text-white font-normal">admin@ark</strong></span>
+<span>Source: <strong class="text-white font-normal">192.168.10.5</strong></span>
+<span class="flex items-center gap-1 text-[#d4d4d8]">
+<span class="material-symbols-outlined text-[13px] text-[#38bdf8]">check</span> Pre-flight 0.8ms
+              </span>
+<span class="flex items-center gap-1 text-[#d4d4d8]">
+<span class="material-symbols-outlined text-[13px] text-[#38bdf8]">check</span> Validation 14ms
+              </span>
 </div>
 </div>
-<!-- Section 1: Applied Changes Cards (Structured, Zero YAML/Diff) -->
-<div class="mt-4">
-<div class="flex items-center justify-between mb-2.5">
-<span class="font-code-md text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">Applied Changes (4 Actions)</span>
-<span class="font-code-md text-[10px] text-zinc-500">SYNCHRONOUS EXECUTION</span>
-</div>
-<div class="space-y-2">
+<!-- 4 Structured Flat Cards -->
+<div class="flex flex-col gap-2">
 <!-- Card 1 -->
-<div class="bg-[#111114] border border-[#27272a] p-3 rounded-[4px] space-y-1">
-<div class="flex items-center justify-between">
+<div class="bg-[#111114] border border-[#27272a] rounded-[4px] p-2.5">
+<div class="flex items-center justify-between mb-1.5">
 <div class="flex items-center gap-2">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] uppercase">[CREATE VM]</span>
-<span class="font-code-md text-code-md font-semibold text-white">vm-api-02</span>
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] font-medium">CREATE VM</span>
+<span class="font-mono text-xs font-semibold text-white">vm-api-02</span>
 </div>
-<span class="font-code-md text-[11px] text-[#38BDF8]">Ready</span>
+<span class="font-mono text-[10px] text-[#71717a]">SUBTASK #1</span>
 </div>
-<div class="font-code-md text-[11px] text-zinc-400">
-                  8 vCPU / 16 GiB RAM · Host <span class="text-zinc-200">ark-node-02</span> · Image <span class="text-zinc-200">talos-v1.9.4</span>
+<div class="font-mono text-[11px] text-[#a1a1aa]">
+                8 vCPU / 16 GiB RAM · Host: <span class="text-[#e4e4e7]">ark-node-02</span> · Architecture: <span class="text-[#e4e4e7]">x86_64 LTS</span>
 </div>
 </div>
 <!-- Card 2 -->
-<div class="bg-[#111114] border border-[#27272a] p-3 rounded-[4px] space-y-1">
-<div class="flex items-center justify-between">
+<div class="bg-[#111114] border border-[#27272a] rounded-[4px] p-2.5">
+<div class="flex items-center justify-between mb-1.5">
 <div class="flex items-center gap-2">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] uppercase">[ADD NIC]</span>
-<span class="font-code-md text-code-md font-semibold text-white">eth0 → subnet-app (VLAN 20)</span>
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] font-medium">ADD NIC</span>
+<span class="font-mono text-xs font-semibold text-white">eth0 -&gt; subnet-app (VLAN 20)</span>
 </div>
-<span class="font-code-md text-[11px] text-[#38BDF8]">Linked</span>
+<span class="font-mono text-[10px] text-[#71717a]">SUBTASK #2</span>
 </div>
-<div class="font-code-md text-[11px] text-zinc-400">
-                  Fixed IP <span class="text-zinc-200">10.20.1.14</span> · MAC <span class="text-zinc-200">52:54:00:2c:14:02</span> · MTU 9000
-                </div>
+<div class="font-mono text-[11px] text-[#a1a1aa]">
+                Fixed IP: <span class="text-[#38bdf8]">10.20.1.14</span> · MAC: <span class="text-[#e4e4e7]">52:54:00:2c:14:02</span> · Gateway: <span class="text-[#e4e4e7]">10.20.1.1</span> · MTU: <span class="text-[#e4e4e7]">9000</span>
+</div>
 </div>
 <!-- Card 3 -->
-<div class="bg-[#111114] border border-[#27272a] p-3 rounded-[4px] space-y-1">
-<div class="flex items-center justify-between">
+<div class="bg-[#111114] border border-[#27272a] rounded-[4px] p-2.5">
+<div class="flex items-center justify-between mb-1.5">
 <div class="flex items-center gap-2">
-<span class="bg-[#2e1065] text-[#A78BFA] border border-[#7c3aed]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] uppercase">[ATTACH FLOATING IP]</span>
-<span class="font-code-md text-code-md font-semibold text-white">Public 203.0.113.45 → 10.20.1.14</span>
+<span class="bg-[#8B5CF6]/20 text-[#A78BFA] border border-[#8B5CF6]/30 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] font-medium">ATTACH FLOATING IP</span>
+<span class="font-mono text-xs font-semibold text-white">Public 203.0.113.45 -&gt; 10.20.1.14</span>
 </div>
-<span class="font-code-md text-[11px] text-[#A78BFA]">Routed</span>
+<span class="font-mono text-[10px] text-[#71717a]">SUBTASK #3</span>
 </div>
-<div class="font-code-md text-[11px] text-zinc-400">
-                  NAT GW <span class="text-zinc-200">ark-gw-01</span> · Ingress Port 443, 80 · DDoS Shield Active
-                </div>
+<div class="font-mono text-[11px] text-[#a1a1aa]">
+                NAT Gateway: <span class="text-[#e4e4e7]">ark-gw-01</span> · Ingress Port: <span class="text-[#e4e4e7]">ANY</span> · SNAT: <span class="text-[#38bdf8]">Active</span>
+</div>
 </div>
 <!-- Card 4 -->
-<div class="bg-[#111114] border border-[#27272a] p-3 rounded-[4px] space-y-1">
-<div class="flex items-center justify-between">
+<div class="bg-[#111114] border border-[#27272a] rounded-[4px] p-2.5">
+<div class="flex items-center justify-between mb-1.5">
 <div class="flex items-center gap-2">
-<span class="bg-[#082f49] text-[#38BDF8] border border-[#0284c7]/40 text-[10px] font-code-md px-1.5 py-0.5 rounded-[4px] uppercase">[CREATE VOLUME]</span>
-<span class="font-code-md text-code-md font-semibold text-white">vol-api-02-root</span>
+<span class="bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] font-medium">CREATE VOLUME</span>
+<span class="font-mono text-xs font-semibold text-white">vol-api-02-root</span>
 </div>
-<span class="font-code-md text-[11px] text-[#38BDF8]">Mounted</span>
+<span class="font-mono text-[10px] text-[#71717a]">SUBTASK #4</span>
 </div>
-<div class="font-code-md text-[11px] text-zinc-400">
-                  80 GiB NVMe RWX · Storage Pool <span class="text-zinc-200">ceph-nvme-block</span> · Encrypted AES-256
-                </div>
-</div>
+<div class="font-mono text-[11px] text-[#a1a1aa]">
+                80 GiB NVMe RWX · Storage Pool: <span class="text-[#e4e4e7]">nvme-pool-01</span> · IOPS Cap: <span class="text-[#e4e4e7]">10,000</span>
 </div>
 </div>
-<!-- Section 2: Rollback Impact Preview (Safe, Human-readable) -->
-<div class="mt-4">
-<div class="flex items-center gap-1.5 mb-2">
-<span class="material-symbols-outlined text-[15px] text-[#F43F5E]">history_toggle_off</span>
-<span class="font-code-md text-[11px] font-semibold tracking-wider text-[#F43F5E] uppercase">Rollback Impact Preview</span>
 </div>
-<div class="bg-[#181014] border border-[#F43F5E]/30 p-3.5 rounded-[4px]">
-<p class="font-body-sm text-body-sm text-rose-200/90 mb-2.5">
-                Rolling back before revision <span class="font-code-md text-white font-semibold">#7c4e1a</span> will safely undo the following in reverse dependency order:
-              </p>
-<ul class="space-y-1.5 font-code-md text-[11px] text-rose-300/80">
-<li class="flex items-start gap-2">
+<!-- Rollback Impact Preview Box -->
+<div class="bg-[#181014] border border-[#F43F5E]/30 rounded-[4px] p-3 my-2 text-xs">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-[#F43F5E]">warning</span>
+<span class="font-mono text-[11px] font-semibold text-[#F43F5E] tracking-wider uppercase">ROLLBACK IMPACT PREVIEW</span>
+</div>
+<div class="text-[#e4e4e7] text-xs mt-1.5">
+              Rolling back before <span class="font-mono text-[#F43F5E]">#7c4e1a</span> will immediately perform 3 atomic teardowns:
+            </div>
+<div class="text-[#f43f5e]/90 font-mono text-[11px] space-y-1 mt-2">
+<div class="flex items-center gap-1.5">
 <span class="text-[#F43F5E]">•</span>
-<span><strong class="text-zinc-100 font-medium">Release Floating IP 203.0.113.45</strong> (Disassociates public routing &amp; returns IP to tenant pool)</span>
-</li>
-<li class="flex items-start gap-2">
+<span>Release Floating IP 203.0.113.45</span>
+</div>
+<div class="flex items-center gap-1.5">
 <span class="text-[#F43F5E]">•</span>
-<span><strong class="text-zinc-100 font-medium">Detach NIC eth0 (10.20.1.14)</strong> from subnet-app (Flushes ARP &amp; frees IPAM lease)</span>
-</li>
-<li class="flex items-start gap-2">
+<span>Detach NIC eth0 (10.20.1.14) from subnet-app</span>
+</div>
+<div class="flex items-center gap-1.5">
 <span class="text-[#F43F5E]">•</span>
-<span><strong class="text-zinc-100 font-medium">Remove VM vm-api-02 &amp; root volume vol-api-02-root</strong> (Quiesces guest, detaches Ceph RBD block, deletes compute instance)</span>
-</li>
-</ul>
+<span>Remove VM vm-api-02 and root volume vol-api-02-root</span>
+</div>
 </div>
 </div>
 </div>
 </div>
 <!-- MODAL FOOTER -->
-<div class="h-12 border-t border-[#27272a] px-5 bg-[#141416] flex items-center justify-between rounded-b-[4px] flex-shrink-0">
-<!-- Safe State Indicator -->
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-[#38BDF8] text-[16px]">verified_user</span>
-<span class="font-code-md text-[11px] text-zinc-400">Safe atomic rollback — zero orphaned resources</span>
+<div class="px-4 py-3 bg-[#141417] border-t border-[#27272a] flex justify-between items-center shrink-0">
+<div class="font-mono text-xs text-[#71717a] flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[14px]">undo</span>
+<span>Target state: Commit <strong class="text-[#d4d4d8] font-normal">#3e1b78</strong> (3h ago)</span>
 </div>
-<!-- Action Buttons -->
-<div class="flex items-center gap-3">
-<button class="h-7 px-3.5 bg-[#27272a]/70 hover:bg-[#27272a] text-zinc-200 border border-[#3f3f46] rounded-[4px] font-label-sm text-label-sm font-medium transition-colors cursor-pointer flex items-center gap-1.5" onclick="this.innerText='Simulation Succeeded: 0 Conflicts'; setTimeout(() =&gt; this.innerText='Simulate Rollback', 2500);" type="button">
-<span class="material-symbols-outlined text-[13px]">play_circle</span>
-            Simulate Rollback
+<div class="flex items-center gap-2.5">
+<button class="bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] px-3.5 py-1.5 rounded-[4px] text-xs font-medium border border-[#3f3f46] transition-colors" type="button">
+            [Simulate Rollback]
           </button>
-<button class="h-7 px-4 bg-[#F43F5E] hover:bg-[#e11d48] text-white rounded-[4px] font-label-sm text-label-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shadow-none" onclick="if(confirm('Initiate atomic rollback before rev #7c4e1a?')) { this.disabled = true; this.innerText = 'Rollback in progress...'; }" type="button">
-<span class="material-symbols-outlined text-[13px]">undo</span>
-            Rollback Before #7c4e1a
-          </button>
+<button class="bg-[#F43F5E] hover:bg-[#e11d48] text-white px-4 py-1.5 rounded-[4px] text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-none" type="button">
+<span class="material-symbols-outlined text-[14px]">history_toggle_off</span>
+<span>[Rollback Before #7c4e1a]</span>
+</button>
 </div>
 </div>
 </div>
