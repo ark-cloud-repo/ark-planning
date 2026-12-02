@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+*.swp
+.env
+.env.*
+node_modules/
+target/
+scratch/

@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"secondary-container":"#393c39","on-secondary-fixed":"#3d403d","on-primary-container":"#5ae9ac","on-tertiary-fixed":"#444d2e","primary-fixed-dim":"#5fedb0","on-tertiary-container":"#515a3a","on-secondary-container":"#bdc0bc","surface-container-low":"#131316","on-secondary-fixed-variant":"#595c59","secondary-fixed":"#e1e3df","surface-bright":"#2b2c32","surface-dim":"#0e0e10","secondary":"#9c9f9b","on-error":"#490106","error-container":"#7f2927","on-tertiary-fixed-variant":"#606a48","secondary-fixed-dim":"#d3d5d1","background":"#0e0e10","on-secondary":"#1e211f","on-primary":"#004a31","outline":"#75757c","inverse-on-surface":"#565457","tertiary-fixed":"#eef9cd","surface-container-high":"#1f1f24","on-surface":"#e7e4ec","on-surface-variant":"#acaab1","surface-container-lowest":"#000000","surface-variant":"#25252b","on-primary-fixed-variant":"#006947","on-error-container":"#ff9993","error-dim":"#bb5551","tertiary-fixed-dim":"#dfeac0","surface-tint":"#4edea3","on-background":"#e7e4ec","secondary-dim":"#9c9f9b","primary-fixed":"#6ffbbe","inverse-primary":"#006d4a","on-tertiary":"#596342","surface-container":"#19191d","primary":"#4edea3","tertiary":"#f4fed3","tertiary-container":"#e5f0c5","surface":"#0e0e10","outline-variant":"#47474e","primary-container":"#005236","on-primary-fixed":"#004930","error":"#ee7d77","primary-dim":"#3cd096","tertiary-dim":"#dfeac0","inverse-surface":"#fcf8fb","surface-container-highest":"#25252b"},borderRadius:{DEFAULT:"0.125rem",lg:"0.25rem",xl:"0.5rem",full:"0.75rem"},spacing:{},fontFamily:{headline:["Inter"],display:["Inter"],body:["Inter"],label:["Public Sans"],mono:["JetBrains Mono","monospace"]},fontSize:{}}}}</script></head><body class="bg-surface font-body text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 left-0 right-0 h-9 z-50 bg-surface-container border-b border-outline-variant flex items-center justify-between px-3 text-xs"><div class="flex items-center gap-3"><div class="flex items-center gap-2 pr-3 border-r border-outline-variant"><div class="w-5 h-5 rounded-sm bg-primary-container border border-primary flex items-center justify-center"><span class="text-[10px] font-mono font-bold text-primary tracking-wider">▲</span></div><span class="font-mono font-bold tracking-widest text-on-surface text-xs uppercase">Ark</span></div><div class="flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant text-[11px] font-mono text-on-surface hover:border-outline cursor-pointer transition-colors"><span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span><span>prod-core</span><span class="material-symbols-outlined text-[13px] text-on-surface-variant leading-none">expand_more</span></div></div><div class="flex-1 max-w-lg mx-4"><div class="w-full h-6 px-2 rounded-sm bg-surface-container-lowest border border-outline-variant flex items-center justify-between text-on-surface-variant hover:border-outline transition-colors cursor-pointer"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-[14px]">search</span><span class="font-mono text-[11px]">Jump to VM, IP, VLAN, or command...</span></div><kbd class="px-1 py-0.2 bg-surface-container-high rounded-sm text-[10px] font-mono text-on-surface border border-outline-variant leading-tight">⌘K</kbd></div></div><div class="flex items-center gap-2.5"><div class="flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-container-low border border-outline-variant font-mono text-[11px]"><span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-primary"></span></span><span class="text-on-surface-variant">Synced rev:</span><span class="text-primary font-semibold">7c4e1a</span></div><button class="flex items-center gap-1 h-6 px-2 rounded-sm bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-bright hover:border-outline font-mono text-[11px] transition-colors"><span class="material-symbols-outlined text-[13px] leading-none text-on-surface-variant">history</span><span>Audit &amp; Rollback</span></button><div class="pl-2 border-l border-outline-variant"><div class="w-6 h-6 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[14px]">person</span></div></div></div></header><aside class="fixed left-0 top-9 bottom-0 w-[220px] bg-surface-container border-r border-outline-variant z-40 flex flex-col justify-between select-none"><div class="p-2 flex flex-col gap-4"><div class="flex flex-col gap-1"><div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-on-surface-variant uppercase">Core</div><nav class="flex flex-col gap-0.5" data-active-classes="bg-primary-container text-on-primary-container border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="workloads" href="#"><span class="material-symbols-outlined text-[15px]">deployed_code</span><span>Workloads</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="networks" href="#"><span class="material-symbols-outlined text-[15px]">lan</span><span>Networks</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="storage" href="#"><span class="material-symbols-outlined text-[15px]">hard_drive</span><span>Storage</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="nodes" href="#"><span class="material-symbols-outlined text-[15px]">hub</span><span>Nodes</span></a></nav></div><div class="flex flex-col gap-1"><div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-on-surface-variant uppercase">Extensions</div><nav class="flex flex-col gap-0.5" data-active-classes="bg-primary-container text-on-primary-container border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="external-dns-dhcp" href="#"><span class="material-symbols-outlined text-[15px]">dns</span><span>External DNS/DHCP</span></a><a class="flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors font-body" data-path="kata-faas" href="#"><span class="material-symbols-outlined text-[15px]">bolt</span><span>Kata FaaS</span></a></nav></div></div><div class="p-2.5 border-t border-outline-variant bg-surface-container-low"><div class="flex items-center justify-between mb-1.5"><span class="text-[10px] font-mono text-on-surface-variant uppercase tracking-wider">Cluster Health</span><span class="text-[10px] font-mono font-semibold text-primary">100% OK</span></div><div class="w-full bg-surface-container-high h-1 rounded-sm overflow-hidden mb-2"><div class="bg-primary h-full w-full"></div></div><div class="flex items-center justify-between text-[11px] font-mono text-on-surface"><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-on-surface-variant">dns</span><span>4 Nodes</span></div><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-on-surface-variant">memory</span><span>98 vCPU</span></div></div></div></aside><div class="pl-[220px]"><main class="pt-9 min-h-screen bg-surface"><div class="flex flex-col w-full h-[calc(100vh-36px)] overflow-hidden select-none font-body text-xs text-on-surface">
+<!-- Top Toolbar -->
+<div class="h-10 bg-surface-container flex items-center justify-between px-3 border-b border-outline-variant shrink-0 z-20">
+<div class="flex items-center gap-3">
+<!-- Breadcrumbs -->
+<div class="flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant">
+<span class="hover:text-on-surface cursor-pointer">Networks</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface font-semibold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span>
+          prod-vpc
+        </span>
+<span class="text-outline">/</span>
+<span class="text-primary font-medium">Topology View</span>
+</div>
+<div class="h-3.5 w-px bg-outline-variant"></div>
+<!-- View Switcher -->
+<div class="flex items-center bg-surface-container-low p-0.5 rounded-sm border border-outline-variant font-mono text-[11px]">
+<button class="px-2 py-0.5 bg-surface-container-high text-on-surface font-semibold rounded-sm border border-outline flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px] text-primary">hub</span>
+<span>Topology</span>
+</button>
+<button class="px-2 py-0.5 text-on-surface-variant hover:text-on-surface rounded-sm flex items-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[13px]">table_rows</span>
+<span>Subnets Table</span>
+</button>
+<button class="px-2 py-0.5 text-on-surface-variant hover:text-on-surface rounded-sm flex items-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[13px]">grid_view</span>
+<span>IPAM Matrix</span>
+</button>
+</div>
+</div>
+<!-- Actions & Canvas Controls -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-1">
+<button class="h-6 px-2 bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-on-surface rounded-sm font-mono text-[11px] flex items-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[13px] text-primary">add</span>
+<span>Create VPC</span>
+</button>
+<button class="h-6 px-2 bg-primary-container text-on-primary-container border border-primary rounded-sm font-mono text-[11px] font-semibold flex items-center gap-1 hover:bg-primary hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[13px]">add_box</span>
+<span>Create Subnet</span>
+</button>
+</div>
+<div class="h-3.5 w-px bg-outline-variant"></div>
+<!-- Canvas zoom/pan controls -->
+<div class="flex items-center bg-surface-container-low border border-outline-variant rounded-sm font-mono text-[11px]">
+<button class="w-6 h-6 flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Zoom Out">−</button>
+<span class="px-1.5 text-[10px] text-on-surface tabular-nums">100%</span>
+<button class="w-6 h-6 flex items-center justify-center hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" title="Zoom In">+</button>
+<div class="h-3.5 w-px bg-outline-variant"></div>
+<button class="px-2 h-6 hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1" title="Fit to View">
+<span class="material-symbols-outlined text-[12px]">crop_free</span>
+<span class="text-[10px]">Fit</span>
+</button>
+<button class="px-2 h-6 bg-surface-container-high border-l border-outline-variant text-primary font-semibold flex items-center gap-1" title="Toggle Grid">
+<span class="material-symbols-outlined text-[12px]">grid_4x4</span>
+<span class="text-[10px]">Grid</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Main View Area: Topology Canvas + Slide-Over Inspector -->
+<div class="flex flex-1 overflow-hidden relative">
+<!-- Topology Interactive Canvas -->
+<div class="flex-1 relative overflow-auto bg-surface" id="canvas-container" style="background-image: radial-gradient(#25252b 1px, transparent 1px); background-size: 16px 16px;">
+<!-- Coordinate System Container -->
+<div class="relative w-[1400px] h-[900px] p-8">
+<!-- Orthogonal SVG Connectivity Layer -->
+<svg class="absolute inset-0 w-full h-full pointer-events-none z-0" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="port-active" markerheight="6" markerwidth="6" refx="3" refy="3">
+<circle class="fill-primary" cx="3" cy="3" r="2"></circle>
+</marker>
+<marker id="port-passive" markerheight="6" markerwidth="6" refx="3" refy="3">
+<circle class="fill-outline" cx="3" cy="3" r="2"></circle>
+</marker>
+</defs>
+<!-- Spine Switch -> VPC Router Link -->
+<!-- From (220, 115) to (450, 115) -->
+<path class="stroke-primary" d="M 220 115 L 450 115" fill="none" stroke-dasharray="none" stroke-width="1.5"></path>
+<circle class="fill-primary" cx="220" cy="115" r="3"></circle>
+<circle class="fill-primary" cx="450" cy="115" r="3"></circle>
+<!-- VPC Router -> Subnet-app (Selected Group) -->
+<!-- From (720, 115) -> (780, 115) -> (780, 240) -> (100, 240) -> (100, 280) -->
+<path class="stroke-primary" d="M 720 115 L 780 115 L 780 230 L 120 230 L 120 270" fill="none" stroke-width="1.5"></path>
+<circle class="fill-primary" cx="720" cy="115" r="3"></circle>
+<circle class="fill-primary" cx="120" cy="270" r="3"></circle>
+<!-- VPC Router -> Subnet-db Link -->
+<!-- Branch at (780, 230) -> continue down to (780, 270) -->
+<path class="stroke-outline" d="M 780 230 L 780 270" fill="none" stroke-dasharray="3 3" stroke-width="1.2"></path>
+<circle class="fill-outline" cx="780" cy="270" r="3"></circle>
+<!-- Subnet-app Internal Bus Lines -->
+<!-- App Router bar to VM1 (Eth0), VM2 (Eth0), Pod1 -->
+<path class="stroke-primary" d="M 120 340 L 120 370" fill="none" stroke-width="1"></path>
+<path class="stroke-primary" d="M 120 370 L 460 370" fill="none" stroke-width="1"></path>
+<!-- Drops to cards -->
+<path class="stroke-primary" d="M 120 370 L 120 400" fill="none" stroke-width="1"></path>
+<circle class="fill-primary" cx="120" cy="400" r="2.5"></circle>
+<path class="stroke-primary" d="M 290 370 L 290 400" fill="none" stroke-width="1"></path>
+<circle class="fill-primary" cx="290" cy="400" r="2.5"></circle>
+<path class="stroke-primary" d="M 460 370 L 460 400" fill="none" stroke-width="1"></path>
+<circle class="fill-primary" cx="460" cy="400" r="2.5"></circle>
+<!-- Subnet-db Internal Bus Lines -->
+<path class="stroke-outline" d="M 780 340 L 780 370" fill="none" stroke-width="1"></path>
+<path class="stroke-outline" d="M 780 370 L 950 370" fill="none" stroke-width="1"></path>
+<path class="stroke-outline" d="M 780 370 L 780 400" fill="none" stroke-width="1"></path>
+<circle class="fill-outline" cx="780" cy="400" r="2.5"></circle>
+<path class="stroke-outline" d="M 950 370 L 950 400" fill="none" stroke-width="1"></path>
+<circle class="fill-outline" cx="950" cy="400" r="2.5"></circle>
+</svg>
+<!-- Node 1: External Physical Switch / Core Spine -->
+<div class="absolute top-16 left-8 w-[210px] bg-surface-container border border-outline-variant rounded-sm p-2.5 z-10 hover:border-outline transition-colors cursor-move">
+<div class="flex items-center justify-between pb-1.5 border-b border-outline-variant mb-2">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+<span class="font-mono font-semibold text-[10px] uppercase tracking-wider text-on-surface">Core Spine 01</span>
+</div>
+<span class="font-mono text-[9px] px-1 bg-surface-container-high text-on-surface-variant border border-outline-variant rounded-sm">TOR-L3</span>
+</div>
+<div class="font-mono text-[10px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>Model:</span>
+<span class="text-on-surface">Arista 7050SX</span>
+</div>
+<div class="flex justify-between">
+<span>Uplinks:</span>
+<span class="text-primary font-semibold">2x 100GbE</span>
+</div>
+<div class="flex justify-between">
+<span>BGP ASN:</span>
+<span class="text-on-surface">65001</span>
+</div>
+<div class="flex justify-between">
+<span>Peers:</span>
+<span class="text-on-surface">4 Active</span>
+</div>
+</div>
+<div class="mt-2 pt-1 border-t border-outline-variant flex items-center justify-between font-mono text-[9px] text-on-surface-variant">
+<span>Uptime: 218d</span>
+<span class="text-primary flex items-center gap-0.5">
+<span class="material-symbols-outlined text-[11px]">swap_vert</span> 44.1 Gbps
+            </span>
+</div>
+</div>
+<!-- Node 2: VPC: prod-vpc -->
+<div class="absolute top-16 left-[450px] w-[270px] bg-surface-container-high border border-primary/60 rounded-sm p-3 z-10 cursor-pointer shadow-sm">
+<div class="flex items-center justify-between pb-1.5 border-b border-outline-variant mb-2">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-primary text-[14px]">device_hub</span>
+<span class="font-mono font-bold text-[11px] text-on-surface tracking-wide">VPC: prod-vpc</span>
+</div>
+<span class="px-1.5 py-0.2 bg-primary-container text-on-primary-container font-mono text-[9px] rounded-sm font-semibold border border-primary">Kube-OVN</span>
+</div>
+<div class="font-mono text-[10px] space-y-1.5 text-on-surface-variant">
+<div class="flex justify-between">
+<span>CIDR Block:</span>
+<span class="text-on-surface font-semibold">10.20.0.0/16</span>
+</div>
+<div class="flex justify-between">
+<span>VRF Router:</span>
+<span class="text-on-surface">vrf-prod-core</span>
+</div>
+<div class="flex justify-between">
+<span>Default GW:</span>
+<span class="text-on-surface">10.20.0.1</span>
+</div>
+<div class="flex justify-between">
+<span>Fabric MTU:</span>
+<span class="text-on-surface">9000 (Jumbo)</span>
+</div>
+</div>
+<div class="mt-2 pt-1.5 border-t border-outline-variant flex items-center justify-between font-mono text-[9px]">
+<span class="text-on-surface-variant">2 Active Subnets</span>
+<span class="text-primary font-semibold">20 Workloads</span>
+</div>
+</div>
+<!-- Subnet Group 1 (Selected): subnet-app -->
+<div class="absolute top-64 left-8 w-[580px] bg-surface-container-low border-2 border-primary rounded-sm p-3 z-10">
+<!-- Subnet Group Boundary Header -->
+<div class="flex items-center justify-between pb-2 border-b border-outline-variant mb-3">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-primary ring-2 ring-primary-container"></div>
+<span class="font-mono font-bold text-xs text-on-surface tracking-tight">subnet-app</span>
+<span class="font-mono text-[10px] px-1.5 py-0.5 bg-surface-container-high text-primary border border-primary/40 rounded-sm">10.20.1.0/24</span>
+<span class="font-mono text-[10px] px-1 bg-surface-container text-on-surface-variant border border-outline-variant rounded-sm">VLAN 20</span>
+</div>
+<div class="flex items-center gap-2 font-mono text-[10px]">
+<span class="text-on-surface-variant">14 Allocated IPs</span>
+<span class="px-1.5 py-0.5 bg-primary text-on-primary font-semibold rounded-sm">SELECTED</span>
+</div>
+</div>
+<!-- Internal Cards Row within subnet-app -->
+<div class="grid grid-cols-3 gap-2.5">
+<!-- Card 1: VM Gateway -->
+<div class="bg-surface-container border border-outline-variant rounded-sm p-2 hover:border-primary transition-colors cursor-pointer group">
+<div class="flex items-center justify-between pb-1 border-b border-outline-variant mb-1.5">
+<span class="font-mono font-semibold text-[10px] text-on-surface truncate group-hover:text-primary">vm-api-gateway-02</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</div>
+<div class="font-mono text-[9px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>IPv4:</span>
+<span class="text-on-surface font-semibold">10.20.1.14</span>
+</div>
+<div class="flex justify-between">
+<span>MAC:</span>
+<span class="text-on-surface font-mono">52:54:..2c:14</span>
+</div>
+<div class="flex justify-between">
+<span>Type:</span>
+<span class="text-on-surface">KVM (vNIC 0)</span>
+</div>
+<div class="flex justify-between">
+<span>Host:</span>
+<span class="text-on-surface">node-01</span>
+</div>
+</div>
+<div class="mt-2 pt-1 border-t border-outline-variant/60 flex items-center justify-between text-[8px] font-mono text-on-surface-variant">
+<span>TX: 2.1 Gbps</span>
+<span class="text-primary">Active</span>
+</div>
+</div>
+<!-- Card 2: VM Primary DB -->
+<div class="bg-surface-container border border-outline-variant rounded-sm p-2 hover:border-primary transition-colors cursor-pointer group">
+<div class="flex items-center justify-between pb-1 border-b border-outline-variant mb-1.5">
+<span class="font-mono font-semibold text-[10px] text-on-surface truncate group-hover:text-primary">vm-db-primary-01</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</div>
+<div class="font-mono text-[9px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>IPv4:</span>
+<span class="text-on-surface font-semibold">10.20.1.10</span>
+</div>
+<div class="flex justify-between">
+<span>MAC:</span>
+<span class="text-on-surface font-mono">52:54:..2c:09</span>
+</div>
+<div class="flex justify-between">
+<span>Pin:</span>
+<span class="text-primary font-semibold">Static IP</span>
+</div>
+<div class="flex justify-between">
+<span>Host:</span>
+<span class="text-on-surface">node-03</span>
+</div>
+</div>
+<div class="mt-2 pt-1 border-t border-outline-variant/60 flex items-center justify-between text-[8px] font-mono text-on-surface-variant">
+<span>TX: 840 Mbps</span>
+<span class="text-primary">Active</span>
+</div>
+</div>
+<!-- Card 3: Pod Ingress -->
+<div class="bg-surface-container border border-outline-variant rounded-sm p-2 hover:border-primary transition-colors cursor-pointer group">
+<div class="flex items-center justify-between pb-1 border-b border-outline-variant mb-1.5">
+<span class="font-mono font-semibold text-[10px] text-on-surface truncate group-hover:text-primary">pod-ingress-7f9b</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</div>
+<div class="font-mono text-[9px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>IPv4:</span>
+<span class="text-on-surface font-semibold">10.20.1.89</span>
+</div>
+<div class="flex justify-between">
+<span>MAC:</span>
+<span class="text-on-surface font-mono">52:54:..2c:89</span>
+</div>
+<div class="flex justify-between">
+<span>Runtime:</span>
+<span class="text-on-surface">Kata Container</span>
+</div>
+<div class="flex justify-between">
+<span>Host:</span>
+<span class="text-on-surface">node-02</span>
+</div>
+</div>
+<div class="mt-2 pt-1 border-t border-outline-variant/60 flex items-center justify-between text-[8px] font-mono text-on-surface-variant">
+<span>TX: 3.4 Gbps</span>
+<span class="text-primary">Active</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Subnet Group 2: subnet-db -->
+<div class="absolute top-64 left-[680px] w-[400px] bg-surface-container-low border border-outline-variant rounded-sm p-3 z-10 hover:border-outline transition-colors cursor-pointer">
+<!-- Subnet Group Boundary Header -->
+<div class="flex items-center justify-between pb-2 border-b border-outline-variant mb-3">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-on-surface-variant"></div>
+<span class="font-mono font-bold text-xs text-on-surface tracking-tight">subnet-db</span>
+<span class="font-mono text-[10px] px-1.5 py-0.5 bg-surface-container-high text-on-surface border border-outline-variant rounded-sm">10.20.2.0/24</span>
+<span class="font-mono text-[10px] px-1 bg-surface-container text-on-surface-variant border border-outline-variant rounded-sm">VLAN 30</span>
+</div>
+<div class="flex items-center gap-1.5 font-mono text-[10px]">
+<span class="text-on-surface-variant">6 Allocated IPs</span>
+<span class="px-1 py-0.5 bg-surface-container-high text-on-surface-variant rounded-sm border border-outline-variant">Isolated Tier</span>
+</div>
+</div>
+<!-- Internal Cards Row within subnet-db -->
+<div class="grid grid-cols-2 gap-2.5">
+<!-- Card 1: GPU Worker -->
+<div class="bg-surface-container border border-outline-variant rounded-sm p-2 hover:border-outline transition-colors">
+<div class="flex items-center justify-between pb-1 border-b border-outline-variant mb-1.5">
+<span class="font-mono font-semibold text-[10px] text-on-surface truncate">vm-worker-gpu-01</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</div>
+<div class="font-mono text-[9px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>IPv4:</span>
+<span class="text-on-surface font-semibold">10.20.2.45</span>
+</div>
+<div class="flex justify-between">
+<span>MAC:</span>
+<span class="text-on-surface font-mono">52:54:..3f:45</span>
+</div>
+<div class="flex justify-between">
+<span>Device:</span>
+<span class="text-on-surface">A100 Passthru</span>
+</div>
+<div class="flex justify-between">
+<span>Host:</span>
+<span class="text-on-surface">node-04</span>
+</div>
+</div>
+</div>
+<!-- Card 2: Redis Cache Pod -->
+<div class="bg-surface-container border border-outline-variant rounded-sm p-2 hover:border-outline transition-colors">
+<div class="flex items-center justify-between pb-1 border-b border-outline-variant mb-1.5">
+<span class="font-mono font-semibold text-[10px] text-on-surface truncate">pod-redis-cache-01</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</div>
+<div class="font-mono text-[9px] space-y-1 text-on-surface-variant">
+<div class="flex justify-between">
+<span>IPv4:</span>
+<span class="text-on-surface font-semibold">10.20.2.12</span>
+</div>
+<div class="flex justify-between">
+<span>MAC:</span>
+<span class="text-on-surface font-mono">52:54:..3f:12</span>
+</div>
+<div class="flex justify-between">
+<span>Type:</span>
+<span class="text-on-surface">Stateful Pod</span>
+</div>
+<div class="flex justify-between">
+<span>Host:</span>
+<span class="text-on-surface">node-02</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Floating Canvas Minimap Widget (Bottom Left) -->
+<div class="absolute bottom-3 left-3 w-48 h-32 bg-surface-container border border-outline-variant rounded-sm p-1.5 z-20 pointer-events-auto">
+<div class="flex items-center justify-between text-[9px] font-mono text-on-surface-variant mb-1 px-0.5">
+<span>TOPOLOGY MAP</span>
+<span class="text-primary font-semibold">LIVE</span>
+</div>
+<div class="relative w-full h-[96px] bg-surface-container-lowest border border-outline-variant rounded-sm overflow-hidden">
+<!-- Scaled representations of canvas nodes -->
+<div class="absolute top-2 left-2 w-7 h-4 bg-outline-variant rounded-[1px]"></div>
+<div class="absolute top-2 left-16 w-9 h-4 bg-primary/40 border border-primary rounded-[1px]"></div>
+<div class="absolute top-10 left-2 w-20 h-11 bg-primary/20 border border-primary rounded-[1px]"></div>
+<div class="absolute top-10 left-24 w-14 h-11 bg-outline-variant/60 rounded-[1px]"></div>
+<!-- Viewport active window box -->
+<div class="absolute top-0 left-0 w-36 h-24 border border-primary/90 bg-primary/5 rounded-[1px]"></div>
+</div>
+</div>
+<!-- Canvas Helper Tooltip Bar (Bottom Center) -->
+<div class="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-surface-container-high/90 border border-outline-variant rounded-sm flex items-center gap-3 font-mono text-[10px] text-on-surface-variant backdrop-blur-sm z-20">
+<span class="flex items-center gap-1">
+<kbd class="px-1 bg-surface-container-low border border-outline-variant rounded-sm text-on-surface">Space</kbd> + Drag to Pan
+        </span>
+<span class="text-outline">|</span>
+<span class="flex items-center gap-1">
+<kbd class="px-1 bg-surface-container-low border border-outline-variant rounded-sm text-on-surface">Scroll</kbd> to Zoom
+        </span>
+<span class="text-outline">|</span>
+<span class="flex items-center gap-1">
+<kbd class="px-1 bg-surface-container-low border border-outline-variant rounded-sm text-on-surface">Click</kbd> Inspect Node
+        </span>
+</div>
+</div>
+<!-- Right 420px Slide-Over Inspector -->
+<aside class="w-[420px] bg-surface-container border-l border-outline-variant shrink-0 flex flex-col z-30 h-full overflow-hidden">
+<!-- Inspector Header -->
+<div class="p-3 border-b border-outline-variant bg-surface-container-high flex flex-col gap-2 shrink-0">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="px-1.5 py-0.2 bg-primary-container text-on-primary-container border border-primary font-mono text-[9px] rounded-sm font-semibold uppercase">
+              Kube-OVN Subnet
+            </span>
+<div class="flex items-center gap-1 px-1.5 py-0.2 bg-surface-container border border-outline-variant rounded-sm font-mono text-[10px] text-primary">
+<span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span>
+<span>Active / Synced</span>
+</div>
+</div>
+<button class="w-5 h-5 flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-bright rounded-sm transition-colors" title="Close Inspector">
+<span class="material-symbols-outlined text-[14px]">close</span>
+</button>
+</div>
+<div class="flex items-baseline justify-between">
+<div>
+<h2 class="text-sm font-mono font-bold text-on-surface tracking-tight">subnet-app</h2>
+<p class="font-mono text-[10px] text-on-surface-variant">Namespace: ark-system / VPC: prod-vpc</p>
+</div>
+<span class="font-mono text-[11px] text-primary font-semibold">10.20.1.0/24</span>
+</div>
+<!-- Action Buttons Bar -->
+<div class="grid grid-cols-3 gap-1 pt-1 font-mono text-[10px]">
+<button class="h-6 px-1.5 bg-surface-container hover:bg-surface-bright border border-outline-variant text-on-surface rounded-sm flex items-center justify-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[12px] text-primary">add_link</span>
+<span>Allocate IP</span>
+</button>
+<button class="h-6 px-1.5 bg-surface-container hover:bg-surface-bright border border-outline-variant text-on-surface rounded-sm flex items-center justify-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[12px]">alt_route</span>
+<span>Edit Routes</span>
+</button>
+<button class="h-6 px-1.5 bg-surface-container hover:bg-surface-bright border border-outline-variant text-on-surface rounded-sm flex items-center justify-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-[12px] text-on-surface-variant">security</span>
+<span>Sec Rules</span>
+</button>
+</div>
+</div>
+<!-- Inspector Body Scrollable -->
+<div class="flex-1 overflow-y-auto p-3 space-y-4">
+<!-- CIDR IPAM Allocation Meter -->
+<div class="bg-surface-container-low border border-outline-variant rounded-sm p-2.5">
+<div class="flex items-center justify-between font-mono text-[10px] mb-1.5">
+<span class="text-on-surface-variant uppercase tracking-wider">CIDR Allocation</span>
+<span class="text-on-surface font-semibold">14 / 254 IPs (5.5%)</span>
+</div>
+<!-- IPAM Progress Bar -->
+<div class="w-full bg-surface-container-highest h-2 rounded-sm overflow-hidden mb-2 flex">
+<div class="bg-primary h-full" style="width: 5.5%;"></div>
+<div class="bg-outline h-full" style="width: 1.5%;"></div> <!-- Gateway/Broadcast reserved -->
+</div>
+<div class="flex justify-between font-mono text-[9px] text-on-surface-variant">
+<span>Pool Range: 10.20.1.2 - 10.20.1.254</span>
+<span class="text-primary">240 Available</span>
+</div>
+</div>
+<!-- Subnet Monospace Specs Grid -->
+<div class="border border-outline-variant rounded-sm bg-surface-container-low">
+<div class="px-2.5 py-1.5 bg-surface-container-high border-b border-outline-variant font-mono text-[10px] font-semibold text-on-surface uppercase tracking-wider">
+            Subnet Properties
+          </div>
+<div class="p-2.5 grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-[10px]">
+<div>
+<span class="text-on-surface-variant block text-[9px]">GATEWAY</span>
+<span class="text-on-surface font-semibold">10.20.1.1</span>
+</div>
+<div>
+<span class="text-on-surface-variant block text-[9px]">VLAN ID</span>
+<span class="text-on-surface font-semibold">20 (Tagged)</span>
+</div>
+<div>
+<span class="text-on-surface-variant block text-[9px]">SUBNET MASK</span>
+<span class="text-on-surface">255.255.255.0</span>
+</div>
+<div>
+<span class="text-on-surface-variant block text-[9px]">BROADCAST</span>
+<span class="text-on-surface">10.20.1.255</span>
+</div>
+<div>
+<span class="text-on-surface-variant block text-[9px]">MTU ENCAP</span>
+<span class="text-on-surface">9000 (Geneve)</span>
+</div>
+<div>
+<span class="text-on-surface-variant block text-[9px]">NAT OUTGOING</span>
+<span class="text-primary font-semibold">Enabled</span>
+</div>
+<div class="col-span-2 pt-1 border-t border-outline-variant">
+<span class="text-on-surface-variant block text-[9px]">DHCP RANGE</span>
+<span class="text-on-surface font-mono">10.20.1.50 — 10.20.1.250</span>
+</div>
+</div>
+</div>
+<!-- Extension Banner: Kea DHCP + CoreDNS Sync -->
+<div class="p-2.5 bg-surface-container-low border border-primary/40 rounded-sm">
+<div class="flex items-center justify-between mb-1">
+<div class="flex items-center gap-1.5 font-mono text-[10px] text-on-surface font-semibold">
+<span class="material-symbols-outlined text-[13px] text-primary">dns</span>
+<span>Kea DHCP + CoreDNS Sync</span>
+</div>
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+</div>
+<p class="font-mono text-[9px] text-on-surface-variant leading-relaxed mb-1.5">
+            Dynamic host assignments automatically mapped to internal authoritative zone <span class="text-on-surface font-semibold">app.ark.local</span>.
+          </p>
+<div class="flex items-center justify-between font-mono text-[9px] pt-1 border-t border-outline-variant text-on-surface-variant">
+<span>Rev: <span class="text-primary font-mono">7c4e1a-dhcp</span></span>
+<span>Synced: 12s ago</span>
+</div>
+</div>
+<!-- Sub-Tabs inside Inspector -->
+<div>
+<div class="flex border-b border-outline-variant font-mono text-[10px]">
+<button class="px-2.5 py-1 border-b-2 border-primary text-on-primary-container font-semibold">
+              Security Rules
+            </button>
+<button class="px-2.5 py-1 text-on-surface-variant hover:text-on-surface transition-colors">
+              Workloads (3)
+            </button>
+<button class="px-2.5 py-1 text-on-surface-variant hover:text-on-surface transition-colors">
+              Routes
+            </button>
+<button class="px-2.5 py-1 text-on-surface-variant hover:text-on-surface transition-colors">
+              Metrics
+            </button>
+</div>
+<!-- Security Rules High-Density Table -->
+<div class="mt-2 space-y-2">
+<!-- Ingress Section -->
+<div>
+<div class="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-on-surface-variant mb-1">
+<span>Ingress Policies (3)</span>
+<span class="text-primary cursor-pointer hover:underline">+ Add Ingress</span>
+</div>
+<div class="space-y-1 font-mono text-[10px]">
+<!-- Rule 1 -->
+<div class="p-1.5 bg-surface-container-low border border-outline-variant rounded-sm flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="px-1 py-0.2 bg-primary/20 text-primary border border-primary/40 rounded-[2px] text-[8px] font-bold">ALLOW</span>
+<span class="text-on-surface font-semibold">TCP 443</span>
+</div>
+<span class="text-on-surface-variant text-[9px]">0.0.0.0/0 (HTTPS Ingress)</span>
+<span class="material-symbols-outlined text-[12px] text-outline hover:text-on-surface cursor-pointer">more_vert</span>
+</div>
+<!-- Rule 2 -->
+<div class="p-1.5 bg-surface-container-low border border-outline-variant rounded-sm flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="px-1 py-0.2 bg-primary/20 text-primary border border-primary/40 rounded-[2px] text-[8px] font-bold">ALLOW</span>
+<span class="text-on-surface font-semibold">TCP 5432</span>
+</div>
+<span class="text-on-surface-variant text-[9px]">10.20.2.0/24 (Postgres)</span>
+<span class="material-symbols-outlined text-[12px] text-outline hover:text-on-surface cursor-pointer">more_vert</span>
+</div>
+<!-- Rule 3: Deny All -->
+<div class="p-1.5 bg-surface-container-low border border-error/40 rounded-sm flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="px-1 py-0.2 bg-error/20 text-error border border-error/40 rounded-[2px] text-[8px] font-bold">DENY</span>
+<span class="text-on-surface font-semibold">ALL TRAFFIC</span>
+</div>
+<span class="text-on-surface-variant text-[9px]">ANY (Default Ingress)</span>
+<span class="material-symbols-outlined text-[12px] text-outline">lock</span>
+</div>
+</div>
+</div>
+<!-- Egress Section -->
+<div class="pt-1">
+<div class="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-on-surface-variant mb-1">
+<span>Egress Policies (1)</span>
+<span class="text-primary cursor-pointer hover:underline">+ Add Egress</span>
+</div>
+<div class="font-mono text-[10px]">
+<div class="p-1.5 bg-surface-container-low border border-outline-variant rounded-sm flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="px-1 py-0.2 bg-primary/20 text-primary border border-primary/40 rounded-[2px] text-[8px] font-bold">ALLOW</span>
+<span class="text-on-surface font-semibold">ALL EGRESS</span>
+</div>
+<span class="text-on-surface-variant text-[9px]">TO 0.0.0.0/0</span>
+<span class="material-symbols-outlined text-[12px] text-outline hover:text-on-surface cursor-pointer">more_vert</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Quick Telemetry Sparklines -->
+<div class="p-2.5 bg-surface-container-low border border-outline-variant rounded-sm">
+<div class="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-on-surface-variant mb-2">
+<span>Throughput (Last 15m)</span>
+<span class="text-primary font-semibold">6.34 Gbps Aggregate</span>
+</div>
+<!-- Inline SVG Sparkline -->
+<div class="h-10 w-full flex items-end">
+<svg class="w-full h-full text-primary" fill="none" viewbox="0 0 380 40" xmlns="http://www.w3.org/2000/svg">
+<path d="M 0 32 L 20 28 L 40 30 L 60 22 L 80 25 L 100 15 L 120 18 L 140 10 L 160 14 L 180 8 L 200 12 L 220 5 L 240 9 L 260 7 L 280 14 L 300 10 L 320 6 L 340 8 L 360 4 L 380 6" stroke="currentColor" stroke-width="1.5"></path>
+<path d="M 0 36 L 20 34 L 40 35 L 60 30 L 80 32 L 100 28 L 120 29 L 140 25 L 160 27 L 180 22 L 200 24 L 220 20 L 240 22 L 260 21 L 280 25 L 300 23 L 320 20 L 340 22 L 360 19 L 380 20" stroke="#75757c" stroke-dasharray="2 2" stroke-width="1"></path>
+</svg>
+</div>
+<div class="flex justify-between font-mono text-[8px] text-on-surface-variant mt-1">
+<span>-15m</span>
+<span class="flex items-center gap-2">
+<span class="inline-flex items-center gap-0.5"><span class="w-1.5 h-0.5 bg-primary inline-block"></span> TX</span>
+<span class="inline-flex items-center gap-0.5"><span class="w-1.5 h-0.5 bg-outline inline-block"></span> RX</span>
+</span>
+<span>Now</span>
+</div>
+</div>
+</div>
+<!-- Inspector Footer -->
+<div class="p-2 bg-surface-container-high border-t border-outline-variant flex items-center justify-between shrink-0 font-mono text-[10px]">
+<span class="text-on-surface-variant">CRD: subnets.kubeovn.io/v1</span>
+<button class="px-2 py-0.5 bg-surface-container border border-outline-variant rounded-sm hover:border-outline text-on-surface transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">code</span>
+<span>View YAML</span>
+</button>
+</div>
+</aside>
+</div>
+</div></main></div></body></html>

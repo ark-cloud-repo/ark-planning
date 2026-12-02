@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"inverse-on-surface":"#565457","surface-container-high":"#1f1f24","outline":"#75757c","on-secondary-container":"#bdc0bc","inverse-surface":"#fcf8fb","error":"#ee7d77","secondary-fixed":"#e1e3df","on-secondary-fixed-variant":"#595c59","on-error":"#490106","background":"#0e0e10","on-primary-fixed-variant":"#006947","on-tertiary-container":"#515a3a","inverse-primary":"#006d4a","secondary-container":"#393c39","on-error-container":"#ff9993","on-surface-variant":"#acaab1","secondary":"#9c9f9b","on-secondary-fixed":"#3d403d","tertiary-fixed":"#eef9cd","on-tertiary":"#596342","surface-tint":"#4edea3","on-surface":"#e7e4ec","primary-dim":"#3cd096","error-dim":"#bb5551","surface-container-lowest":"#000000","on-primary":"#004a31","on-tertiary-fixed":"#444d2e","on-background":"#e7e4ec","tertiary-dim":"#dfeac0","surface":"#0e0e10","secondary-dim":"#9c9f9b","surface-container-low":"#131316","error-container":"#7f2927","on-primary-container":"#5ae9ac","primary":"#4edea3","on-tertiary-fixed-variant":"#606a48","secondary-fixed-dim":"#d3d5d1","tertiary-fixed-dim":"#dfeac0","surface-dim":"#0e0e10","tertiary-container":"#e5f0c5","outline-variant":"#47474e","surface-container":"#19191d","primary-fixed":"#6ffbbe","on-primary-fixed":"#004930","on-secondary":"#1e211f","primary-fixed-dim":"#5fedb0","surface-bright":"#2b2c32","tertiary":"#f4fed3","primary-container":"#005236","surface-container-highest":"#25252b","surface-variant":"#25252b"},borderRadius:{DEFAULT:"0.125rem",lg:"0.25rem",xl:"0.5rem",full:"0.75rem"},spacing:{},fontFamily:{headline:["Inter"],display:["Inter"],body:["Inter"],label:["Public Sans"]},fontSize:{}}}}</script></head><body class="bg-background font-body text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 left-0 right-0 h-12 z-50 bg-surface-container-low border-b border-outline-variant/30 flex items-center justify-between px-3"><div class="flex items-center gap-3"><div class="flex items-center gap-2 pr-3 border-r border-outline-variant/30"><div class="w-5 h-5 rounded-lg bg-surface-container-highest flex items-center justify-center border border-outline-variant/40"><span class="w-2 h-2 rounded-full bg-primary"></span></div><span class="font-mono font-bold text-xs tracking-wider text-on-surface">ARK</span></div><div class="flex items-center gap-1.5 px-2 py-1 rounded bg-surface-container border border-outline-variant/30 text-xs font-mono text-on-surface cursor-pointer hover:bg-surface-container-high transition-colors"><span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span><span class="text-[11px] font-medium">prod-core</span><span class="material-symbols-outlined text-[14px] text-on-surface-variant">expand_more</span></div><div class="relative flex items-center"><div class="flex items-center gap-2 px-2.5 py-1 w-80 rounded bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant text-xs hover:border-outline-variant transition-colors cursor-pointer"><span class="material-symbols-outlined text-[15px] text-outline">search</span><span class="flex-1 text-[11px] truncate">Jump to VM, IP, VLAN, or command...</span><kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-surface-container-highest border border-outline-variant/40 text-on-surface-variant">⌘K</kbd></div></div></div><div class="flex items-center gap-3"><div class="flex items-center gap-2 px-2 py-0.5 rounded bg-surface-container border border-outline-variant/30 font-mono text-[11px]"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span><span class="text-on-surface-variant">Synced rev:</span><span class="text-primary font-medium">7c4e1a</span></div><a class="flex items-center gap-1 text-[11px] font-mono text-on-surface-variant hover:text-on-surface px-2 py-1 rounded hover:bg-surface-container-high transition-colors" data-path="audit-rollback" href="#"><span class="material-symbols-outlined text-[14px]">history</span>Audit &amp; Rollback</a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><aside class="fixed left-0 top-12 bottom-0 w-[220px] bg-surface-container-low border-r border-outline-variant/30 z-40 flex flex-col justify-between select-none"><div class="flex flex-col py-3"><div class="px-3 pb-1.5"><span class="font-mono text-[10px] font-semibold tracking-wider text-outline uppercase">CORE</span></div><nav class="flex flex-col gap-0.5 px-1.5" data-active-classes="bg-surface-container-highest text-primary border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" data-path="workloads" href="#"><span class="material-symbols-outlined text-[16px]">inventory_2</span>Workloads</a><a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" data-path="networks" href="#"><span class="material-symbols-outlined text-[16px]">hub</span>Networks</a><a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" data-path="storage" href="#"><span class="material-symbols-outlined text-[16px]">hard_drive</span>Storage</a><a aria-current="page" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors bg-surface-container-highest text-primary border-l-2 border-primary font-medium" data-path="nodes" href="#"><span class="material-symbols-outlined text-[16px]">dns</span>Nodes</a></nav><div class="px-3 pt-4 pb-1.5"><span class="font-mono text-[10px] font-semibold tracking-wider text-outline uppercase">EXTENSIONS</span></div><nav class="flex flex-col gap-0.5 px-1.5" data-active-classes="bg-surface-container-highest text-primary border-l-2 border-primary font-medium"><a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" data-path="external-dns-dhcp" href="#"><span class="material-symbols-outlined text-[16px]">alt_route</span>External DNS/DHCP</a><a class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" data-path="kata-faas" href="#"><span class="material-symbols-outlined text-[16px]">bolt</span>Kata FaaS</a></nav></div><div class="p-3 border-t border-outline-variant/30 bg-surface-container-lowest/60"><div class="flex items-center justify-between text-[11px] font-mono mb-1.5"><span class="text-on-surface-variant">Cluster Health</span><span class="text-primary font-semibold">100% OK</span></div><div class="w-full h-1 bg-surface-container-highest rounded-full overflow-hidden mb-2.5"><div class="h-full bg-primary rounded-full w-full"></div></div><div class="flex items-center justify-between font-mono text-[10px] text-outline"><span>4 Nodes</span><span>98 vCPU</span></div></div></aside><div class="pl-[220px]"><main class="relative pt-12 min-h-screen bg-background w-full px-8"><div class="flex flex-col w-full relative">
+<!-- Top Node Telemetry & Sub-Header Bar -->
+<div class="flex flex-col gap-3 pb-4">
+<!-- Breadcrumb & Cluster Context -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2 text-xs font-mono">
+<span class="text-on-surface-variant hover:text-on-surface cursor-pointer">Ark</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface-variant hover:text-on-surface cursor-pointer">Infrastructure</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface font-semibold">Nodes &amp; Hardware</span>
+<span class="ml-2 px-1.5 py-0.5 rounded bg-surface-container-highest border border-outline-variant/40 text-[10px] text-primary">talos-baremetal-v1.9</span>
+</div>
+<!-- Quick Control Action Bar -->
+<div class="flex items-center gap-1.5 font-mono text-xs">
+<button class="px-2.5 py-1 rounded bg-surface-container border border-outline-variant/40 hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">pause_circle</span>Cordon Node
+        </button>
+<button class="px-2.5 py-1 rounded bg-surface-container border border-outline-variant/40 hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">logout</span>Drain All
+        </button>
+<button class="px-2.5 py-1 rounded bg-surface-container border border-outline-variant/40 hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">sync</span>Batch Maintenance
+        </button>
+<button class="px-2.5 py-1 rounded bg-surface-container-highest border border-primary/40 text-primary hover:bg-primary/10 transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">add</span>+ Join Node
+        </button>
+</div>
+</div>
+<!-- Cluster Overview Tab Pills & Global Counters -->
+<div class="flex items-center justify-between border-b border-outline-variant/30 pb-2">
+<div class="flex items-center gap-1">
+<button class="px-3 py-1 text-xs font-medium rounded bg-surface-container-highest border border-outline-variant/60 text-primary flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+          Nodes <span class="font-mono text-[11px] opacity-80">(4)</span>
+</button>
+<button class="px-3 py-1 text-xs font-medium rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary-dim"></span>
+          Talos OS Upgrades <span class="font-mono text-[11px] text-tertiary-dim px-1 rounded bg-tertiary-dim/10">(1 Pending)</span>
+</button>
+<button class="px-3 py-1 text-xs font-medium rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1.5">
+          Hardware Inventory
+        </button>
+<button class="px-3 py-1 text-xs font-medium rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1.5">
+          Disk Health (Ceph/NVMe)
+        </button>
+</div>
+<div class="flex items-center gap-4 font-mono text-[11px] text-on-surface-variant">
+<div>Control Plane: <span class="text-on-surface">3/3 Quorum</span></div>
+<div>CSI Sync: <span class="text-primary font-medium">Healthy</span></div>
+<div>Kernel Track: <span class="text-on-surface">6.6.x LTS</span></div>
+</div>
+</div>
+</div>
+<!-- Main Dense Nodes Table (Backdrop Layer) -->
+<div class="w-full border border-outline-variant/30 rounded overflow-hidden bg-surface-container-low mb-6 select-none opacity-40 blur-[1px] pointer-events-none transition-all duration-150">
+<table class="w-full text-left text-xs font-mono border-collapse">
+<thead>
+<tr class="bg-surface-container-lowest border-b border-outline-variant/30 text-[11px] text-outline">
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Node &amp; Health</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Roles</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider">OS / K8s Engine</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider">A/B Slot</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Allocated Workloads</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider w-48">vCPU &amp; Memory</th>
+<th class="py-2.5 px-3 font-semibold uppercase tracking-wider text-right">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/20 text-on-surface">
+<!-- Node 01 (Active upgrade target) -->
+<tr class="bg-surface-container-high/60">
+<td class="py-2.5 px-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-semibold text-on-surface text-[13px]">ark-node-01</span>
+<span class="text-[9px] font-sans px-1.5 py-0.2 rounded bg-tertiary-dim/15 text-tertiary-dim border border-tertiary-dim/30">Single-Node Isolation</span>
+</div>
+<div class="text-[10px] text-outline pl-4 pt-0.5">10.0.12.11 · Supermicro SYS-E300</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="flex gap-1">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">controller</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">compute</span>
+</div>
+</td>
+<td class="py-2.5 px-3">
+<div>
+              Talos <span class="text-on-surface">v1.9.2</span>
+<span class="text-tertiary-dim font-bold ml-1 text-[10px]">↳ v1.9.4 ready</span>
+</div>
+<div class="text-[10px] text-outline">K8s v1.31.2 · containerd 1.7.23</div>
+</td>
+<td class="py-2.5 px-3">
+<span class="px-1.5 py-0.5 rounded bg-surface-container-highest border border-outline-variant/40 text-[11px] text-on-surface">Slot A [Active]</span>
+</td>
+<td class="py-2.5 px-3">
+<div class="text-[11px] font-medium text-on-surface">4 VMs, 18 Pods</div>
+<div class="text-[10px] text-outline truncate max-w-[200px]">vm-db-01, vm-api-02, vm-cache-01...</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="space-y-1">
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>CPU: 68%</span>
+<span class="text-outline">16/24 c</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 68%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>RAM: 78%</span>
+<span class="text-outline">50/64 GB</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-tertiary-dim h-full rounded" style="width: 78%"></div>
+</div>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right">
+<button class="px-2.5 py-1 rounded bg-primary text-on-primary font-semibold text-[11px] hover:bg-primary-dim transition-colors">
+              Upgrade Node
+            </button>
+</td>
+</tr>
+<!-- Node 02 -->
+<tr class="hover:bg-surface-container/50">
+<td class="py-2.5 px-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-semibold text-on-surface text-[13px]">ark-node-02</span>
+</div>
+<div class="text-[10px] text-outline pl-4 pt-0.5">10.0.12.12 · Dell R6515</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="flex gap-1">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">compute</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">network-gw</span>
+</div>
+</td>
+<td class="py-2.5 px-3">
+<div>Talos v1.9.4</div>
+<div class="text-[10px] text-outline">K8s v1.31.2 · containerd 1.7.23</div>
+</td>
+<td class="py-2.5 px-3">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[11px] text-outline">Slot B [Active]</span>
+</td>
+<td class="py-2.5 px-3">
+<div class="text-[11px] font-medium text-on-surface">2 VMs, 24 Pods</div>
+<div class="text-[10px] text-outline">vm-edge-proxy, ingress-gw</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="space-y-1">
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>CPU: 34%</span>
+<span class="text-outline">8/24 c</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 34%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>RAM: 42%</span>
+<span class="text-outline">27/64 GB</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 42%"></div>
+</div>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right">
+<button class="px-2 py-1 rounded bg-surface-container border border-outline-variant/40 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors text-[11px]">
+              Actions ▾
+            </button>
+</td>
+</tr>
+<!-- Node 03 -->
+<tr class="hover:bg-surface-container/50">
+<td class="py-2.5 px-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-semibold text-on-surface text-[13px]">ark-node-03</span>
+</div>
+<div class="text-[10px] text-outline pl-4 pt-0.5">10.0.12.13 · Dell R7515 NVMe</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="flex gap-1">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">compute</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">storage</span>
+</div>
+</td>
+<td class="py-2.5 px-3">
+<div>Talos v1.9.4</div>
+<div class="text-[10px] text-outline">K8s v1.31.2 · containerd 1.7.23</div>
+</td>
+<td class="py-2.5 px-3">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[11px] text-outline">Slot A [Active]</span>
+</td>
+<td class="py-2.5 px-3">
+<div class="text-[11px] font-medium text-on-surface">0 VMs, 32 Pods</div>
+<div class="text-[10px] text-outline">Ceph OSD 0..7 worker pool</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="space-y-1">
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>CPU: 52%</span>
+<span class="text-outline">16/32 c</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 52%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>RAM: 61%</span>
+<span class="text-outline">78/128 GB</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 61%"></div>
+</div>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right">
+<button class="px-2 py-1 rounded bg-surface-container border border-outline-variant/40 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors text-[11px]">
+              Actions ▾
+            </button>
+</td>
+</tr>
+<!-- Node 04 -->
+<tr class="hover:bg-surface-container/50">
+<td class="py-2.5 px-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="font-semibold text-on-surface text-[13px]">ark-node-04</span>
+</div>
+<div class="text-[10px] text-outline pl-4 pt-0.5">10.0.12.14 · Dell R7515 NVMe</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="flex gap-1">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">compute</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[10px] text-on-surface-variant">storage</span>
+</div>
+</td>
+<td class="py-2.5 px-3">
+<div>Talos v1.9.4</div>
+<div class="text-[10px] text-outline">K8s v1.31.2 · containerd 1.7.23</div>
+</td>
+<td class="py-2.5 px-3">
+<span class="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-[11px] text-outline">Slot B [Active]</span>
+</td>
+<td class="py-2.5 px-3">
+<div class="text-[11px] font-medium text-on-surface">1 VM, 28 Pods</div>
+<div class="text-[10px] text-outline">vm-analytics-worker</div>
+</td>
+<td class="py-2.5 px-3">
+<div class="space-y-1">
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>CPU: 44%</span>
+<span class="text-outline">14/32 c</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 44%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-on-surface-variant">
+<span>RAM: 55%</span>
+<span class="text-outline">70/128 GB</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-primary h-full rounded" style="width: 55%"></div>
+</div>
+</div>
+</td>
+<td class="py-2.5 px-3 text-right">
+<button class="px-2 py-1 rounded bg-surface-container border border-outline-variant/40 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors text-[11px]">
+              Actions ▾
+            </button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Centered Single-Node Safe Upgrade Modal Dialog -->
+<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-container-lowest/80 backdrop-blur-[2px]">
+<div class="w-full max-w-[620px] bg-surface-container border border-outline-variant/50 rounded flex flex-col overflow-hidden text-on-surface selection:bg-primary-container selection:text-on-primary-container">
+<!-- Modal Header -->
+<div class="px-4 py-3 bg-surface-container-high border-b border-outline-variant/40 flex items-center justify-between">
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-tertiary-dim"></span>
+<h2 class="text-xs font-semibold tracking-wide text-on-surface">Single-Node Safe Upgrade — <span class="font-mono text-primary">ark-node-01</span></h2>
+</div>
+<span class="text-[11px] font-mono text-on-surface-variant pt-0.5">
+            Talos v1.9.2 → v1.9.4 <span class="text-outline">(Linux kernel 6.6.68 → 6.6.72)</span>
+</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<!-- Modal Content Body -->
+<div class="p-4 flex flex-col gap-3 overflow-y-auto max-h-[839px]">
+<!-- Prominent Amber Alert Banner -->
+<div class="p-3 rounded bg-tertiary-container/10 border border-tertiary-dim/30 text-tertiary-dim flex gap-2.5 items-start">
+<span class="material-symbols-outlined text-[18px] text-tertiary-dim shrink-0">warning</span>
+<div class="flex flex-col text-xs leading-relaxed">
+<span class="font-semibold text-tertiary-dim">Single-Node Mode Detected: Live Migration Unavailable</span>
+<span class="text-[11px] text-on-surface-variant/90 mt-0.5">
+              No standby compute node with matching SR-IOV / PCIe hardware passthrough is available. All 4 running guest VMs must undergo graceful ACPI shutdown before host kexec reboot.
+            </span>
+</div>
+</div>
+<!-- Node Quick Specs Summary Strip -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 grid grid-cols-4 gap-2 font-mono text-[11px]">
+<div>
+<span class="text-[10px] text-outline block uppercase tracking-wider">Current Slot</span>
+<span class="text-on-surface font-medium">Slot A (v1.9.2)</span>
+</div>
+<div>
+<span class="text-[10px] text-outline block uppercase tracking-wider">Target Slot</span>
+<span class="text-primary font-medium">Slot B (v1.9.4 staged)</span>
+</div>
+<div>
+<span class="text-[10px] text-outline block uppercase tracking-wider">Rollback Watchdog</span>
+<span class="text-tertiary-dim font-medium">Auto-revert (300s)</span>
+</div>
+<div>
+<span class="text-[10px] text-outline block uppercase tracking-wider">Halt Scope</span>
+<span class="text-error font-medium">4 VMs · 18 Pods</span>
+</div>
+</div>
+<!-- Ordered 5-Step Execution Plan Checklist -->
+<div class="flex flex-col gap-2 pt-1">
+<div class="flex items-center justify-between text-[11px] font-mono text-outline uppercase tracking-wider">
+<span>Deterministic Execution Plan</span>
+<span class="text-[10px] text-primary">Pre-flight Verified</span>
+</div>
+<div class="flex flex-col gap-1.5 font-mono text-xs">
+<!-- Step 1 -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 flex items-start justify-between gap-3">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">check_circle</span>
+<div>
+<div class="text-on-surface font-medium text-[11px]">1. Confirm VM Shutdown &amp; Drain Eligibility</div>
+<div class="text-[10px] text-outline font-sans">Storage quiesce locks validated. No active snapshot jobs pending.</div>
+</div>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/30 uppercase shrink-0">READY</span>
+</div>
+<!-- Step 2 (Expandable Detail of halted VMs) -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 flex flex-col gap-2">
+<div class="flex items-start justify-between">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-outline shrink-0 mt-0.5">pending_actions</span>
+<div>
+<div class="text-on-surface font-medium text-[11px]">2. Graceful ACPI Shutdown of 4 Guest VMs</div>
+<div class="text-[10px] text-outline font-sans">120s ACPI timeout, followed by enforced clean QEMU state flush.</div>
+</div>
+</div>
+<span class="text-[10px] font-mono text-outline uppercase shrink-0">QUEUED</span>
+</div>
+<!-- VMs mini list breakdown -->
+<div class="ml-6 pl-2 border-l border-outline-variant/40 flex flex-col gap-1 text-[10px] text-on-surface-variant font-mono">
+<div class="flex items-center justify-between">
+<span>▸ vm-db-01 <span class="text-outline">(Postgres 16 HA Primary)</span></span>
+<span class="text-outline">ACPI: 60s timeout</span>
+</div>
+<div class="flex items-center justify-between">
+<span>▸ vm-api-02 <span class="text-outline">(FastAPI backend)</span></span>
+<span class="text-outline">ACPI: 30s timeout</span>
+</div>
+<div class="flex items-center justify-between">
+<span>▸ vm-cache-01 <span class="text-outline">(Redis 7 Cluster)</span></span>
+<span class="text-outline">ACPI: 20s timeout</span>
+</div>
+<div class="flex items-center justify-between">
+<span>▸ vm-bastion <span class="text-outline">(SSH/WireGuard Gateway)</span></span>
+<span class="text-outline">ACPI: 10s timeout</span>
+</div>
+</div>
+</div>
+<!-- Step 3 -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 flex items-start justify-between gap-3">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-outline shrink-0 mt-0.5">lock_clock</span>
+<div>
+<div class="text-on-surface font-medium text-[11px]">3. Cordon Node &amp; Flush CSI Storage Cache</div>
+<div class="text-[10px] text-outline font-sans">Evacuates stateless pods, commits all unwritten Ceph/NVMe journal blocks.</div>
+</div>
+</div>
+<span class="text-[10px] font-mono text-outline uppercase shrink-0">QUEUED</span>
+</div>
+<!-- Step 4 -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 flex items-start justify-between gap-3">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-outline shrink-0 mt-0.5">swap_calls</span>
+<div>
+<div class="text-on-surface font-medium text-[11px]">4. A/B Image Slot Flip &amp; Kexec Reboot</div>
+<div class="text-[10px] text-outline font-sans">Activate Slot B bootloader. Reverts to Slot A automatically if kubelet fails probe in 300s.</div>
+</div>
+</div>
+<span class="text-[10px] font-mono text-outline uppercase shrink-0">QUEUED</span>
+</div>
+<!-- Step 5 -->
+<div class="p-2.5 rounded bg-surface-container-low border border-outline-variant/30 flex items-start justify-between gap-3">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-outline shrink-0 mt-0.5">restart_alt</span>
+<div>
+<div class="text-on-surface font-medium text-[11px]">5. Reverse Auto-Restore &amp; VM Sequential Power-On</div>
+<div class="text-[10px] text-outline font-sans">Uncordon node, reattach Ceph volumes, cold-boot VMs (Database priority).</div>
+</div>
+</div>
+<span class="text-[10px] font-mono text-outline uppercase shrink-0">QUEUED</span>
+</div>
+</div>
+</div>
+<!-- Required Confirmation Checkbox Section -->
+<div class="p-3 bg-surface-container-low border border-outline-variant/40 rounded flex flex-col gap-1.5 mt-1">
+<label class="flex items-start gap-2.5 cursor-pointer">
+<input checked="" class="mt-0.5 w-4 h-4 rounded bg-surface-container-highest border-outline-variant text-primary focus:ring-0 focus:ring-offset-0 cursor-pointer accent-primary" type="checkbox"/>
+<span class="text-xs text-on-surface font-medium leading-tight">
+              I acknowledge all 4 VMs will be taken offline during this maintenance window
+            </span>
+</label>
+<div class="text-[11px] font-mono text-outline pl-6">
+            Expected downtime window: <span class="text-tertiary-dim">~90 seconds</span>. Workloads resume in sequence on Step 5.
+          </div>
+</div>
+</div>
+<!-- Modal Footer Action Bar -->
+<div class="px-4 py-3 bg-surface-container-high border-t border-outline-variant/40 flex items-center justify-between">
+<div class="flex items-center gap-1.5 font-mono text-[11px] text-primary">
+<span class="material-symbols-outlined text-[15px]">verified</span>
+<span>Dry Run Pre-flight: PASSED ✓</span>
+</div>
+<div class="flex items-center gap-2 font-mono text-xs">
+<button class="px-3 py-1.5 rounded bg-surface-container border border-outline-variant/40 hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
+            Cancel
+          </button>
+<button class="px-3.5 py-1.5 rounded bg-primary text-on-primary font-semibold hover:bg-primary-dim transition-colors flex items-center gap-1.5 cursor-pointer">
+<span class="material-symbols-outlined text-[15px]">play_arrow</span>
+            Confirm &amp; Start Upgrade
+          </button>
+</div>
+</div>
+</div>
+</div>
+</div></main></div></body></html>
