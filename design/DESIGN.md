@@ -4,6 +4,7 @@
 Ark's interface is an engineered precision instrument inspired by Oxide Computer Console and Linear. It is **Dark Mode Only**, ultra-dense, zero-fluff, and completely flat.
 - **No drop shadows** (`box-shadow: none`). Hierarchy is communicated exclusively through surface contrast and crisp `1px solid` borders.
 - **No decorative gradients, glassmorphism, or marketing cards.**
+- **Zero Green Policy:** Green/emerald/lime hues are strictly prohibited across brand accents, active navigation, status pills, charts, terminal prompts, and diff additions.
 - **Zero visual ambiguity** between human labels and technical telemetry.
 
 ---
@@ -23,11 +24,14 @@ Ark's interface is an engineered precision instrument inspired by Oxide Computer
 - `--text-muted`: `#71717a` (`zinc-500`) — Placeholders, disabled controls, subtle timestamps
 
 ### Semantic Status & Action Colors
-- `--accent-primary`: `#10b981` (`emerald-500`) — Primary CTA (`+ Create Workload`, `Confirm`)
-- `--status-running`: `#34d399` (`emerald-400`) — `Running`, `Synced`, `Healthy`, `Passed`
+- `--accent-primary`: `#8b5cf6` (`violet-500`) — Primary CTA (`+ Create Workload`, `Confirm & Start Upgrade`), active navigation indicator, topology selected outlines/lines
+- `--accent-hover`: `#a78bfa` (`violet-400`) — Interactive links, active telemetry highlights, focus borders
+- `--status-running`: `#38bdf8` (`sky-400`) — `Running`, `Synced`, `Healthy`, `Passed`
 - `--status-reconciling`: `#fbbf24` (`amber-400`) — `Reconciling`, `Dry-Run`, `Provisioning`, `Single-Node Warning`
-- `--status-migrating`: `#c084fc` (`purple-400`) — `Live Migrating`, `Block Streaming`
+- `--status-migrating`: `#e879f9` (`fuchsia-400`) — `Live Migrating`, `Block Streaming`
 - `--status-failed`: `#f43f5e` (`rose-500`) — `Failed`, `Auto-Reverted`, `Destructive Action`
+- `--diff-add`: `#38bdf8` / `#8b5cf6` subtle tint (`rgba(56, 189, 248, 0.12)`) — YAML Diff additions
+- `--diff-del`: `#f43f5e` subtle tint (`rgba(244, 63, 94, 0.14)`) — YAML Diff deletions
 
 ---
 

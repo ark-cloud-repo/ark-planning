@@ -8,6 +8,7 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Public+Sans:wght@500;600&amp;display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
 <style>
     @layer base {
       html, body {
@@ -41,20 +42,18 @@
     }
   </script>
 </head>
-<body class="bg-[#09090b] font-body text-zinc-200 antialiased selection:bg-emerald-950 selection:text-emerald-300 w-full h-full relative">
+<body class="bg-[#09090b] font-body text-zinc-200 antialiased w-full h-full relative">
 <!-- ==================== BACKGROUND: Real Workloads Console Shell ==================== -->
 <div class="absolute inset-0 flex flex-col pointer-events-none select-none">
 <!-- Top Navigation Bar -->
 <header class="h-9 w-full bg-[#141416] border-b border-[#27272a] flex items-center justify-between px-3 text-xs z-10">
 <div class="flex items-center gap-3">
 <div class="flex items-center gap-2 pr-3 border-r border-[#27272a]">
-<div class="w-5 h-5 rounded-[2px] bg-emerald-950/60 border border-emerald-500/60 flex items-center justify-center">
-<span class="text-[10px] font-mono font-bold text-emerald-400">▲</span>
-</div>
+<div class="w-5 h-5 rounded-[2px] bg-secondary-container/40 border border-secondary flex items-center justify-center"><span class="text-[10px] font-mono font-bold text-secondary">▲</span></div>
 <span class="font-mono font-bold tracking-widest text-zinc-100 text-xs uppercase">Ark</span>
 </div>
 <div class="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#1a1a1d] border border-[#27272a] text-[11px] font-mono text-zinc-200">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary inline-block"></span>
 <span>prod-core</span>
 <span class="material-symbols-outlined text-[13px] text-zinc-400">expand_more</span>
 </div>
@@ -69,22 +68,13 @@
 </div>
 </div>
 <div class="flex items-center gap-2.5">
-<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#121214] border border-[#27272a] font-mono text-[11px]">
-<span class="relative flex h-2 w-2">
-<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-<span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-</span>
-<span class="text-zinc-400">Synced rev:</span>
-<span class="text-emerald-400 font-semibold">7c4e1a</span>
-</div>
+<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#121214] border border-[#27272a] font-mono text-[11px]"><span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span></span><span class="text-zinc-400">Synced rev:</span><span class="text-secondary font-semibold">7c4e1a</span></div>
 <div class="flex items-center gap-1 h-6 px-2 rounded-[2px] bg-[#1a1a1e] border border-[#27272a] text-zinc-200 font-mono text-[11px]">
 <span class="material-symbols-outlined text-[13px] text-zinc-400">history</span>
 <span>Audit &amp; Rollback</span>
 </div>
 <div class="pl-2 border-l border-[#27272a]">
-<div class="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center text-zinc-950 font-bold text-xs">
-<span class="material-symbols-outlined text-[14px]">person</span>
-</div>
+<div class="w-6 h-6 rounded-full bg-primary flex items-center justify-center text-zinc-950 font-bold text-xs"><span class="material-symbols-outlined text-[14px]">person</span></div>
 </div>
 </div>
 </header>
@@ -96,10 +86,7 @@
 <div class="flex flex-col gap-1">
 <div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-zinc-500 uppercase">Core</div>
 <nav class="flex flex-col gap-0.5">
-<div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs bg-emerald-950/40 text-emerald-400 border-l-2 border-emerald-400 font-medium">
-<span class="material-symbols-outlined text-[15px]">deployed_code</span>
-<span>Workloads</span>
-</div>
+<div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs bg-primary-container/20 text-primary border-l-2 border-primary font-medium"><span class="material-symbols-outlined text-[15px]">deployed_code</span><span>Workloads</span></div>
 <div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs text-zinc-400">
 <span class="material-symbols-outlined text-[15px]">lan</span>
 <span>Networks</span>
@@ -117,10 +104,7 @@
 <div class="flex flex-col gap-1">
 <div class="px-2 py-1 text-[10px] font-mono font-semibold tracking-wider text-zinc-500 uppercase">Extensions</div>
 <nav class="flex flex-col gap-0.5">
-<div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs text-zinc-400">
-<span class="material-symbols-outlined text-[15px]">dns</span>
-<span>External DNS/DHCP</span>
-</div>
+<div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs bg-primary-container/20 text-primary border-l-2 border-primary font-medium"><span class="material-symbols-outlined text-[15px]">deployed_code</span><span>Workloads</span></div>
 <div class="flex items-center gap-2 px-2 py-1.5 rounded-[2px] text-xs text-zinc-400">
 <span class="material-symbols-outlined text-[15px]">bolt</span>
 <span>Kata FaaS</span>
@@ -129,399 +113,428 @@
 </div>
 </div>
 <!-- Sidebar Cluster Health Footer -->
-<div class="p-2.5 border-t border-[#27272a] bg-[#0c0c0e] rounded-[2px]">
-<div class="flex items-center justify-between mb-1.5">
-<span class="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Cluster Health</span>
-<span class="text-[10px] font-mono font-semibold text-emerald-400">100% OK</span>
-</div>
-<div class="w-full bg-[#1f1f23] h-1 rounded-[1px] overflow-hidden mb-2">
-<div class="bg-emerald-400 h-full w-full"></div>
-</div>
-<div class="flex items-center justify-between text-[11px] font-mono text-zinc-300">
-<div class="flex items-center gap-1">
-<span class="material-symbols-outlined text-[13px] text-zinc-400">dns</span>
-<span>4 Nodes</span>
-</div>
-<div class="flex items-center gap-1">
-<span class="material-symbols-outlined text-[13px] text-zinc-400">memory</span>
-<span>98 vCPU</span>
-</div>
-</div>
-</div>
+<div class="p-2.5 border-t border-[#27272a] bg-[#0c0c0e] rounded-[2px]"><div class="flex items-center justify-between mb-1.5"><span class="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Cluster Health</span><span class="text-[10px] font-mono font-semibold text-secondary">100% OK</span></div><div class="w-full bg-[#1f1f23] h-1 rounded-[1px] overflow-hidden mb-2"><div class="bg-secondary h-full w-full"></div></div><div class="flex items-center justify-between text-[11px] font-mono text-zinc-300"><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-zinc-400">dns</span><span>4 Nodes</span></div><div class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-zinc-400">memory</span><span>98 vCPU</span></div></div></div>
 </aside>
 <!-- Main Workloads Workspace Screen -->
-<main class="flex-1 bg-[#09090b] flex flex-col overflow-hidden">
-<div class="w-full h-11 bg-[#101012] px-4 flex items-center justify-between border-b border-[#27272a]">
-<div class="flex items-center gap-3">
-<span class="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-200">Workloads</span>
-<span class="text-zinc-600 font-mono text-xs">/</span>
-<span class="text-zinc-400 font-mono text-xs">Virtual Machine Instances</span>
-<span class="bg-[#1f1f24] text-emerald-400 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] border border-[#27272a]">24 ACTIVE</span>
+<main class="flex-1 bg-[#09090b] flex flex-col overflow-hidden"><div class="flex flex-col w-full h-full relative select-none">
+<!-- DIMMED BACKGROUND LAYER: Ark Workloads 5-Zone Console View -->
+<div class="absolute inset-0 flex flex-col pointer-events-none opacity-40 filter blur-[1px]">
+<!-- Console Control Sub-bar -->
+<div class="h-9 px-4 bg-surface-container-low flex items-center justify-between border-b border-surface-variant text-on-surface-variant font-code-md text-body-sm">
+<div class="flex items-center gap-space-md">
+<span class="text-secondary font-semibold">cluster/prod-core-01</span>
+<span class="text-outline">/</span>
+<span class="text-on-surface">workloads</span>
+<span class="text-outline">/</span>
+<span class="text-primary">state.git@main</span>
 </div>
-<div class="flex items-center gap-2">
-<div class="h-7 px-2.5 bg-[#141416] text-xs font-mono flex items-center gap-1.5 text-zinc-400 rounded-[2px] border border-[#27272a]">
-<span class="material-symbols-outlined text-[14px]">tune</span> Filter by label
-            </div>
-<div class="h-7 px-3 bg-emerald-500 text-zinc-950 text-xs font-mono font-semibold flex items-center gap-1 rounded-[2px]">
-              + Launch Instance
-            </div>
-</div>
-</div>
-<div class="p-4 flex flex-col gap-2">
-<div class="grid grid-cols-12 text-[11px] font-mono text-zinc-400 uppercase px-3 py-1.5 bg-[#141416] rounded-[2px] border border-[#27272a]">
-<div class="col-span-3">Name / UID</div>
-<div class="col-span-2">State</div>
-<div class="col-span-2">Node Host</div>
-<div class="col-span-2">IP / Mac</div>
-<div class="col-span-2">Allocation</div>
-<div class="col-span-1 text-right">Age</div>
-</div>
-<div class="space-y-1">
-<div class="grid grid-cols-12 text-xs font-mono px-3 py-2 bg-[#101013] border border-[#27272a]/60 items-center rounded-[2px]">
-<div class="col-span-3 flex items-center gap-2 text-zinc-200 font-semibold">
-<span class="material-symbols-outlined text-emerald-400 text-[15px]">desktop_windows</span>
-                vm-api-02
-              </div>
-<div class="col-span-2 text-emerald-400 flex items-center gap-1.5">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> Running
-              </div>
-<div class="col-span-2 text-zinc-400">ark-node-02</div>
-<div class="col-span-2 text-zinc-200">10.20.1.14</div>
-<div class="col-span-2 text-zinc-400">8 vCPU / 16GiB</div>
-<div class="col-span-1 text-right text-zinc-500">2m</div>
-</div>
-<div class="grid grid-cols-12 text-xs font-mono px-3 py-2 bg-[#101013] border border-[#27272a]/60 items-center rounded-[2px]">
-<div class="col-span-3 flex items-center gap-2 text-zinc-200 font-semibold">
-<span class="material-symbols-outlined text-rose-400 text-[15px]">desktop_windows</span>
-                vm-gpu-03
-              </div>
-<div class="col-span-2 text-rose-400 flex items-center gap-1.5">
-<span class="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block"></span> CrashLoopBackOff
-              </div>
-<div class="col-span-2 text-zinc-400">ark-node-04</div>
-<div class="col-span-2 text-zinc-200">10.20.1.88</div>
-<div class="col-span-2 text-zinc-400">16 vCPU / 64GiB</div>
-<div class="col-span-1 text-right text-zinc-500">14m</div>
+<div class="flex items-center gap-space-lg text-label-sm">
+<span>MEM: 612 / 1024 GiB</span>
+<span>VCPU: 96 / 128 ALLOC</span>
+<span class="text-secondary">ENGINE: v1.42.0-oxide</span>
 </div>
 </div>
+<!-- 5-Zone Grid View -->
+<div class="flex-1 p-space-md grid grid-cols-5 gap-space-xs bg-surface-dim">
+<!-- Zone 1: Control Plane -->
+<div class="bg-surface-container p-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span>ZONE 01: INGRESS</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
 </div>
-</main>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">edge-gw-alpha</span>
+<span class="text-secondary">10.240.0.1 • 4.2k req/s</span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">edge-gw-beta</span>
+<span class="text-secondary">10.240.0.2 • 3.9k req/s</span>
 </div>
 </div>
-<!-- ==================== DIMMED BACKDROP OVERLAY ==================== -->
-<div class="fixed inset-0 bg-black/70 backdrop-blur-[2px] z-40 flex items-center justify-center p-6">
-<!-- ==================== CENTERED TIME-MACHINE MODAL (980px x 680px) ==================== -->
-<div class="w-[980px] h-[680px] shrink-0 bg-[#141416] border border-[#27272a] rounded-[4px] shadow-none flex flex-col overflow-hidden text-[#e4e4e7] z-50">
-<!-- Modal Title Bar (h-12 border-b border-[#27272a] px-4 flex items-center justify-between bg-[#18181b]) -->
-<header class="h-12 min-h-[48px] border-b border-[#27272a] px-4 flex items-center justify-between bg-[#18181b] select-none shrink-0">
-<!-- Left Title and Branch Badge -->
-<div class="flex items-center gap-2.5">
-<span class="material-symbols-outlined text-[18px] text-emerald-400">history</span>
-<h1 class="font-semibold text-sm text-zinc-100 flex items-center gap-2 tracking-tight">
-            Audit &amp; Rollback Time-Machine — state.git
-          </h1>
-<span class="font-mono text-xs bg-[#27272a] px-2 py-0.5 rounded text-zinc-300 border border-[#3f3f46]/40">
+<!-- Zone 2: App Tier -->
+<div class="bg-surface-container p-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span>ZONE 02: API SRV</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">vm-api-01</span>
+<span class="text-secondary">10.240.12.18 • 12% CPU</span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">vm-api-02</span>
+<span class="text-secondary">10.240.12.19 • 9% CPU</span>
+</div>
+</div>
+<!-- Zone 3: Accelerator Nodes -->
+<div class="bg-surface-container p-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span>ZONE 03: ACCEL/GPU</span>
+<span class="w-1.5 h-1.5 rounded-full bg-error"></span>
+</div>
+<div class="h-16 bg-surface-variant rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface font-semibold">vm-gpu-03 (FALLBACK)</span>
+<span class="text-error">ECC ERROR • REVERTED</span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">vm-gpu-04</span>
+<span class="text-secondary">A100-80G • OK</span>
+</div>
+</div>
+<!-- Zone 4: Storage Fabric -->
+<div class="bg-surface-container p-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span>ZONE 04: NVME-OF</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">nvme-pool-01</span>
+<span class="text-secondary">42.8 TB / 100 TB</span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">nvme-pool-02</span>
+<span class="text-secondary">71.0 TB / 100 TB</span>
+</div>
+</div>
+<!-- Zone 5: State Reconciliation -->
+<div class="bg-surface-container p-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span>ZONE 05: GITOPS</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">reconciler-daemon</span>
+<span class="text-secondary">HEAD 7c4e1a</span>
+</div>
+<div class="h-16 bg-surface-container-high rounded p-space-xs flex flex-col justify-between font-code-md text-body-sm">
+<span class="text-on-surface">watchdog-guard</span>
+<span class="text-secondary">ACTIVE POLLING</span>
+</div>
+</div>
+</div>
+</div>
+<!-- FLOATING MODAL OVERLAY WRAPPER -->
+<div class="relative z-30 w-full h-full flex items-center justify-center p-space-xl bg-surface-container-lowest/70 pointer-events-auto">
+<!-- MODAL CONTAINER (Exactly 980px x 680px, Flat 1px outline-variant visual structure, Zero Shadows) -->
+<div class="w-[980px] h-[680px] shrink-0 bg-surface-container-low rounded flex flex-col overflow-hidden text-on-surface" style="outline: 1px solid #27272a;">
+<!-- MODAL TITLE BAR (h-12, #18181b equivalent) -->
+<header class="h-12 min-h-[48px] bg-surface-container px-space-md flex items-center justify-between shrink-0" style="border-bottom: 1px solid #27272a;">
+<!-- Left: Terminal/History Icon & Git Context -->
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-[18px] text-primary">history</span>
+<h1 class="font-headline-sm text-headline-sm text-on-surface flex items-center gap-space-xs">
+            Audit &amp; Rollback Time-Machine — <span class="font-code-md text-code-md text-primary-dim">state.git</span>
+</h1>
+<span class="font-code-md text-label-sm bg-surface-variant text-on-surface px-space-sm py-0.5 rounded" style="outline: 1px solid #27272a;">
             branch: main
           </span>
 </div>
-<!-- Center/Right Search Filter and Close Button -->
-<div class="flex items-center gap-3">
+<!-- Right: Search Input + Close Action -->
+<div class="flex items-center gap-space-md">
 <div class="relative flex items-center">
-<span class="material-symbols-outlined absolute left-2.5 text-[14px] text-zinc-500 pointer-events-none">search</span>
-<input class="w-52 h-7 pl-7 pr-3 rounded bg-[#09090b] border border-[#27272a] text-xs font-mono text-zinc-300 placeholder-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors" placeholder="Filter commits or path..." type="text"/>
+<span class="material-symbols-outlined absolute left-2 text-[14px] text-outline pointer-events-none">search</span>
+<input class="w-64 h-7 pl-7 pr-8 rounded bg-surface-dim font-code-md text-code-md text-on-surface placeholder-outline focus:outline-none focus:ring-1 focus:ring-primary" placeholder="Filter commits or path..." style="outline: 1px solid #27272a;" type="text" value="tenants/prod-core/vms"/>
+<span class="absolute right-2 font-code-md text-[10px] text-outline bg-surface-variant px-1 rounded">⌘K</span>
 </div>
-<button class="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-100 transition-colors text-xs font-mono hover:bg-[#27272a]" title="Close">
-            ✕
-          </button>
+<button class="w-7 h-7 rounded flex items-center justify-center text-outline hover:text-on-surface hover:bg-surface-variant transition-colors" title="Close">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
 </div>
 </header>
-<!-- Modal Body (Two-column layout, flex-1, overflow-hidden min-h-0) -->
+<!-- TWO-COLUMN BODY CONTAINER -->
 <div class="flex-1 flex overflow-hidden min-h-0">
-<!-- Left Column: Exactly 380px wide -->
-<aside class="w-[380px] shrink-0 border-r border-[#27272a] bg-[#101012] flex flex-col overflow-y-auto">
+<!-- LEFT COLUMN: Revisions List (Strict 380px) -->
+<aside class="w-[380px] shrink-0 bg-surface-dim flex flex-col" style="border-right: 1px solid #27272a;">
 <!-- Column Subheader -->
-<div class="px-3 py-2 border-b border-[#27272a] flex justify-between items-center bg-[#121214] select-none sticky top-0 z-10">
-<span class="text-[11px] font-mono text-zinc-500 uppercase tracking-wider font-semibold">GIT REVISIONS (RECENT)</span>
-<span class="text-[10px] font-mono text-zinc-500 bg-[#1c1c20] px-1.5 py-0.2 rounded border border-[#27272a]">5 commits</span>
+<div class="px-space-md py-space-sm bg-surface-container flex items-center justify-between shrink-0" style="border-bottom: 1px solid #27272a;">
+<span class="font-code-md text-[11px] font-semibold text-outline tracking-wider uppercase">GIT REVISIONS (RECENT)</span>
+<span class="font-code-md text-[10px] text-on-surface-variant bg-surface-variant px-1.5 py-0.5 rounded" style="outline: 1px solid #27272a;">5 commits</span>
 </div>
-<!-- Commit Item 1: 7c4e1a -->
-<div class="p-3 border-b border-[#1f1f23] hover:bg-[#18181b] cursor-pointer transition-colors flex flex-col gap-1 border-l-2 border-l-transparent">
+<!-- Commit Scrollable List -->
+<div class="flex-1 overflow-y-auto divide-y" style="divide-color: #27272a;">
+<!-- Commit 1: 7c4e1a -->
+<div class="p-space-sm bg-surface-dim hover:bg-surface-container cursor-pointer transition-colors flex flex-col gap-1">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-1.5 font-mono text-xs">
-<span class="text-emerald-400 font-semibold">7c4e1a</span>
-<span class="text-zinc-600">•</span>
-<span class="text-zinc-400 text-[11px]">14m ago</span>
+<div class="flex items-center gap-space-xs font-code-md text-body-sm">
+<span class="text-secondary font-semibold">7c4e1a</span>
+<span class="text-outline">•</span>
+<span class="text-on-surface-variant text-[11px]">14m ago</span>
 </div>
-<span class="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
-                Synced
-              </span>
+<span class="font-code-md text-[10px] font-medium px-1.5 py-0.5 rounded text-secondary bg-secondary-container/40" style="outline: 1px solid #22b1ec;">
+                  Synced
+                </span>
 </div>
-<div class="font-mono text-xs text-zinc-200 font-medium truncate">
-              CREATE VM vm-api-02
-            </div>
-<div class="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+<div class="font-code-md text-code-md text-on-surface font-medium truncate">
+                CREATE VM vm-api-02
+              </div>
+<div class="flex items-center gap-space-xs font-code-md text-[11px] text-outline">
 <span class="material-symbols-outlined text-[13px]">person</span>
 <span>admin@ark</span>
 </div>
 </div>
-<!-- Commit Item 2: 6b2f90 (SELECTED) -->
-<div class="p-3 border-b border-[#1f1f23] bg-[#1c1c20] border-l-2 border-l-[#f43f5e] cursor-pointer flex flex-col gap-1">
+<!-- Commit 2: 6b2f90 (SELECTED ROW) -->
+<div class="p-space-sm cursor-pointer flex flex-col gap-1 bg-[#1e1a29]" style="border-left: 3px solid #8B5CF6;">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-1.5 font-mono text-xs">
-<span class="text-[#f43f5e] font-semibold">6b2f90</span>
-<span class="text-zinc-600">•</span>
-<span class="text-zinc-400 text-[11px]">42m ago</span>
+<div class="flex items-center gap-space-xs font-code-md text-body-sm">
+<span class="text-error font-semibold">6b2f90</span>
+<span class="text-outline">•</span>
+<span class="text-on-surface-variant text-[11px]">42m ago</span>
 </div>
-<span class="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-400 border border-rose-800/60">
-                Reverted
-              </span>
+<span class="font-code-md text-[10px] font-medium px-1.5 py-0.5 rounded text-error bg-error-container/40" style="outline: 1px solid #ec7c8a;">
+                  Reverted
+                </span>
 </div>
-<div class="font-mono text-xs text-zinc-100 font-medium truncate">
-              AUTO-REVERT vm-gpu-03
-            </div>
-<div class="flex items-center gap-1 font-mono text-[11px] text-zinc-400">
-<span class="material-symbols-outlined text-[13px] text-zinc-500">smart_toy</span>
+<div class="font-code-md text-code-md text-on-surface font-semibold truncate">
+                AUTO-REVERT vm-gpu-03
+              </div>
+<div class="flex items-center gap-space-xs font-code-md text-[11px] text-primary">
+<span class="material-symbols-outlined text-[13px]">smart_toy</span>
 <span>ark-watchdog</span>
+<span class="text-outline">•</span>
+<span class="text-amber-400 font-label-sm">ECC alert triggered</span>
 </div>
 </div>
-<!-- Commit Item 3: 5a1d04 -->
-<div class="p-3 border-b border-[#1f1f23] hover:bg-[#18181b] cursor-pointer transition-colors flex flex-col gap-1 border-l-2 border-l-transparent">
+<!-- Commit 3: 5a1d04 -->
+<div class="p-space-sm bg-surface-dim hover:bg-surface-container cursor-pointer transition-colors flex flex-col gap-1">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-1.5 font-mono text-xs">
-<span class="text-zinc-300 font-semibold">5a1d04</span>
-<span class="text-zinc-600">•</span>
-<span class="text-zinc-400 text-[11px]">1h ago</span>
+<div class="flex items-center gap-space-xs font-code-md text-body-sm">
+<span class="text-on-surface font-semibold">5a1d04</span>
+<span class="text-outline">•</span>
+<span class="text-on-surface-variant text-[11px]">1h ago</span>
 </div>
-<span class="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
-                Synced
-              </span>
+<span class="font-code-md text-[10px] font-medium px-1.5 py-0.5 rounded text-secondary bg-secondary-container/40" style="outline: 1px solid #22b1ec;">
+                  Synced
+                </span>
 </div>
-<div class="font-mono text-xs text-zinc-300 truncate">
-              UPDATE SUBNET vlan-20
-            </div>
-<div class="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+<div class="font-code-md text-code-md text-on-surface truncate">
+                UPDATE SUBNET vlan-20
+              </div>
+<div class="flex items-center gap-space-xs font-code-md text-[11px] text-outline">
 <span class="material-symbols-outlined text-[13px]">person</span>
 <span>ops@ark</span>
 </div>
 </div>
-<!-- Commit Item 4: 4e9012 -->
-<div class="p-3 border-b border-[#1f1f23] hover:bg-[#18181b] cursor-pointer transition-colors flex flex-col gap-1 border-l-2 border-l-transparent">
+<!-- Commit 4: 4e9012 -->
+<div class="p-space-sm bg-surface-dim hover:bg-surface-container cursor-pointer transition-colors flex flex-col gap-1">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-1.5 font-mono text-xs">
-<span class="text-zinc-300 font-semibold">4e9012</span>
-<span class="text-zinc-600">•</span>
-<span class="text-zinc-400 text-[11px]">3h ago</span>
+<div class="flex items-center gap-space-xs font-code-md text-body-sm">
+<span class="text-on-surface font-semibold">4e9012</span>
+<span class="text-outline">•</span>
+<span class="text-on-surface-variant text-[11px]">3h ago</span>
 </div>
-<span class="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
-                Synced
-              </span>
+<span class="font-code-md text-[10px] font-medium px-1.5 py-0.5 rounded text-secondary bg-secondary-container/40" style="outline: 1px solid #22b1ec;">
+                  Synced
+                </span>
 </div>
-<div class="font-mono text-xs text-zinc-300 truncate">
-              CREATE PVC pvc-db-01
-            </div>
-<div class="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+<div class="font-code-md text-code-md text-on-surface truncate">
+                CREATE PVC pvc-db-01
+              </div>
+<div class="flex items-center gap-space-xs font-code-md text-[11px] text-outline">
 <span class="material-symbols-outlined text-[13px]">smart_toy</span>
 <span>storage-bot</span>
 </div>
 </div>
-<!-- Commit Item 5: 3f1a8c -->
-<div class="p-3 border-b border-[#1f1f23] hover:bg-[#18181b] cursor-pointer transition-colors flex flex-col gap-1 border-l-2 border-l-transparent">
+<!-- Commit 5: 3f1a8c -->
+<div class="p-space-sm bg-surface-dim hover:bg-surface-container cursor-pointer transition-colors flex flex-col gap-1">
 <div class="flex items-center justify-between">
-<div class="flex items-center gap-1.5 font-mono text-xs">
-<span class="text-zinc-300 font-semibold">3f1a8c</span>
-<span class="text-zinc-600">•</span>
-<span class="text-zinc-400 text-[11px]">6h ago</span>
+<div class="flex items-center gap-space-xs font-code-md text-body-sm">
+<span class="text-on-surface font-semibold">3f1a8c</span>
+<span class="text-outline">•</span>
+<span class="text-on-surface-variant text-[11px]">6h ago</span>
 </div>
-<span class="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
-                Synced
-              </span>
+<span class="font-code-md text-[10px] font-medium px-1.5 py-0.5 rounded text-secondary bg-secondary-container/40" style="outline: 1px solid #22b1ec;">
+                  Synced
+                </span>
 </div>
-<div class="font-mono text-xs text-zinc-300 truncate">
-              PATCH INGRESS RULES secgroup-allow-5432
-            </div>
-<div class="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+<div class="font-code-md text-code-md text-on-surface truncate">
+                PATCH INGRESS RULES secgroup-allow-5432
+              </div>
+<div class="flex items-center gap-space-xs font-code-md text-[11px] text-outline">
 <span class="material-symbols-outlined text-[13px]">person</span>
 <span>sec-lead@ark</span>
 </div>
 </div>
-</aside>
-<!-- Right Column: flex-1 -->
-<main class="flex-1 bg-[#09090b] flex flex-col overflow-hidden">
-<!-- Top bar of right column -->
-<div class="border-b border-[#27272a] px-4 py-2 bg-[#141416] flex items-center justify-between shrink-0">
-<div class="flex items-center gap-2 font-mono text-xs text-zinc-300">
-<span class="material-symbols-outlined text-[15px] text-zinc-400">description</span>
-<span>tenants/prod-core/vms/vm-gpu-03/vm.yaml</span>
 </div>
-<div class="text-xs font-mono text-zinc-400">
-              SHA: <span class="text-zinc-200">6b2f90</span> (Reverted to <span class="text-emerald-400">7c4e1a</span>)
+</aside>
+<!-- RIGHT COLUMN: Diff Inspector & Verification Stages (flex-1) -->
+<main class="flex-1 bg-surface-container-low flex flex-col overflow-hidden min-h-0">
+<!-- Sub-header Bar: File Info + Commit Metadata -->
+<div class="h-10 px-space-md bg-surface-container flex items-center justify-between shrink-0 font-code-md text-code-md" style="border-bottom: 1px solid #27272a;">
+<div class="flex items-center gap-space-xs text-on-surface truncate">
+<span class="material-symbols-outlined text-[15px] text-secondary">description</span>
+<span class="truncate">tenants/prod-core/vms/vm-gpu-03/vm.yaml</span>
+</div>
+<div class="shrink-0 text-on-surface-variant text-label-sm">
+              SHA: <span class="text-error font-semibold">6b2f90</span> (Reverted to <span class="text-secondary font-semibold">7c4e1a</span>)
             </div>
 </div>
-<!-- 3-stage verification row -->
-<div class="border-b border-[#27272a] px-4 py-1.5 bg-[#121214] flex items-center justify-between text-[11px] font-mono shrink-0">
-<div class="flex items-center gap-2.5">
+<!-- 3-Stage Verification Badges Row -->
+<div class="h-9 px-space-md bg-surface-container-high flex items-center justify-between shrink-0 font-code-md text-label-sm" style="border-bottom: 1px solid #27272a;">
+<div class="flex items-center gap-space-xs">
 <!-- Stage 1 -->
-<div class="text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-[3px] flex items-center gap-1">
-<span class="material-symbols-outlined text-[12px]">check</span>
+<div class="text-secondary bg-secondary-container/30 px-space-sm py-0.5 rounded flex items-center gap-1" style="outline: 1px solid #22b1ec;">
+<span class="material-symbols-outlined text-[13px]">check</span>
 <span>Pre-flight 0.8ms</span>
 </div>
 <!-- Stage 2 -->
-<div class="text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-[3px] flex items-center gap-1">
-<span class="material-symbols-outlined text-[12px]">check</span>
+<div class="text-secondary bg-secondary-container/30 px-space-sm py-0.5 rounded flex items-center gap-1" style="outline: 1px solid #22b1ec;">
+<span class="material-symbols-outlined text-[13px]">check</span>
 <span>Dry-Run 14ms</span>
 </div>
-<!-- Stage 3 -->
-<div class="text-amber-400 bg-amber-950/60 border border-amber-800/60 px-2 py-0.5 rounded-[3px] flex items-center gap-1">
-<span class="material-symbols-outlined text-[12px] animate-spin">sync</span>
+<!-- Stage 3 (Amber in-progress/sync) -->
+<div class="text-amber-400 bg-amber-950/40 px-space-sm py-0.5 rounded flex items-center gap-1" style="outline: 1px solid #fbbf24;">
+<span class="material-symbols-outlined text-[13px] animate-spin">sync</span>
 <span>Targeted Reconcile</span>
 </div>
 </div>
-<div class="text-zinc-400 text-[11px]">
-              Affected: 1 VM • 0 Storage Locks
+<!-- Affected Telemetry Counter -->
+<div class="text-on-surface-variant font-code-md text-[11px]">
+              Affected: <span class="text-on-surface font-semibold">1 VM</span> • 0 Storage Locks
             </div>
 </div>
-<!-- Unified Monospace YAML Diff viewer -->
-<div class="flex-1 overflow-y-auto p-4 font-mono text-xs leading-relaxed bg-[#0c0c0e] select-text">
-<!-- Line 20 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">20</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">20</span>
-<span class="text-zinc-400 whitespace-pre">  apiVersion: kubevirt.io/v1</span>
+<!-- Unified Monospace YAML Diff Viewer -->
+<div class="flex-1 overflow-y-auto p-space-md font-code-md text-code-md bg-surface-container-lowest leading-5 select-text">
+<!-- Lines 20-24: Common Spec Context -->
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">20</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">20</span>
+<span class="text-on-surface-variant whitespace-pre">  apiVersion: kubevirt.io/v1</span>
 </div>
-<!-- Line 21 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">21</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">21</span>
-<span class="text-zinc-400 whitespace-pre">  kind: VirtualMachineInstance</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">21</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">21</span>
+<span class="text-on-surface-variant whitespace-pre">  kind: VirtualMachineInstance</span>
 </div>
-<!-- Line 22 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">22</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">22</span>
-<span class="text-zinc-400 whitespace-pre">  metadata:</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">22</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">22</span>
+<span class="text-on-surface-variant whitespace-pre">  metadata:</span>
 </div>
-<!-- Line 23 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">23</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">23</span>
-<span class="text-zinc-400 whitespace-pre">    name: vm-gpu-03</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">23</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">23</span>
+<span class="text-on-surface-variant whitespace-pre">    name: vm-gpu-03</span>
 </div>
-<!-- Line 24 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">24</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">24</span>
-<span class="text-zinc-400 whitespace-pre">  spec:</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">24</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">24</span>
+<span class="text-on-surface-variant whitespace-pre">  spec:</span>
 </div>
-<!-- Deletions (-) -->
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">25</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<!-- Lines 25-32: REMOVED (Crimson Rose #F43F5E / #ec7c8a) -->
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">25</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-   domain:</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">26</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">26</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-     resources:</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">27</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">27</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-       requests:</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">28</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">28</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-         memory: 32Gi</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">29</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">29</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-         cpu: 8</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">30</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">30</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-         devices:</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">31</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">31</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-           gpus:</span>
 </div>
-<div class="flex bg-rose-950/30 text-rose-300 py-0.5">
-<span class="w-8 text-right pr-2 text-rose-500/70 select-none shrink-0">32</span>
-<span class="w-8 text-right pr-4 text-transparent select-none shrink-0"></span>
+<div class="flex bg-error-container/20 text-error">
+<span class="w-8 text-right pr-2 text-error shrink-0">32</span>
+<span class="w-8 text-right pr-4 text-transparent shrink-0"></span>
 <span class="whitespace-pre">-             - name: nvidia-a100-sxm4</span>
 </div>
-<!-- Additions (+) -->
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">25</span>
+<!-- Lines 25-30: ADDED (Ice Sky Blue #38BDF8 / #22b1ec - STRICTLY ZERO GREEN) -->
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">25</span>
 <span class="whitespace-pre">+   domain:</span>
 </div>
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">26</span>
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">26</span>
 <span class="whitespace-pre">+     resources:</span>
 </div>
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">27</span>
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">27</span>
 <span class="whitespace-pre">+       requests:</span>
 </div>
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">28</span>
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">28</span>
 <span class="whitespace-pre">+         memory: 16Gi</span>
 </div>
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">29</span>
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">29</span>
 <span class="whitespace-pre">+         cpu: 4</span>
 </div>
-<div class="flex bg-emerald-950/30 text-emerald-300 py-0.5">
-<span class="w-8 text-right pr-2 text-transparent select-none shrink-0"></span>
-<span class="w-8 text-right pr-4 text-emerald-500/70 select-none shrink-0">30</span>
+<div class="flex bg-secondary-container/25 text-secondary">
+<span class="w-8 text-right pr-2 text-transparent shrink-0"></span>
+<span class="w-8 text-right pr-4 text-secondary shrink-0">30</span>
 <span class="whitespace-pre">+         devices: {} # GPU unmapped due to PCIe ECC thermal fault</span>
 </div>
-<!-- Line 31 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">31</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">31</span>
-<span class="text-zinc-400 whitespace-pre">    networks:</span>
+<!-- Context lines 31-33 -->
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">33</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">31</span>
+<span class="text-on-surface-variant whitespace-pre">    networks:</span>
 </div>
-<!-- Line 32 -->
-<div class="flex hover:bg-[#141418] py-0.5">
-<span class="w-8 text-right pr-2 text-zinc-600 select-none shrink-0">32</span>
-<span class="w-8 text-right pr-4 text-zinc-600 select-none shrink-0">32</span>
-<span class="text-zinc-400 whitespace-pre">      - name: vlan-20-net</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">34</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">32</span>
+<span class="text-on-surface-variant whitespace-pre">      - name: vlan-20-net</span>
 </div>
-</div>
-<!-- Modal Footer (h-12 border-t border-[#27272a] px-4 flex items-center justify-between bg-[#141416] shrink-0) -->
-<footer class="h-12 border-t border-[#27272a] px-4 flex items-center justify-between bg-[#141416] shrink-0">
-<!-- Left: Commit SHA & GPG signature -->
-<div class="flex items-center gap-2 font-mono text-xs text-zinc-400">
-<span>Commit SHA: <span class="text-zinc-200">6b2f90a8e1b...</span></span>
-<span class="text-zinc-600">•</span>
-<div class="flex items-center gap-1 text-emerald-400">
-<span class="material-symbols-outlined text-[14px]">verified_user</span>
-<span>Signed by GPG (7F2B3E)</span>
+<div class="flex hover:bg-surface-variant/40">
+<span class="w-8 text-right pr-2 text-outline shrink-0">35</span>
+<span class="w-8 text-right pr-4 text-outline shrink-0">33</span>
+<span class="text-on-surface-variant whitespace-pre">        pod: {}</span>
 </div>
 </div>
-<!-- Right: Action Buttons (single line, no wrapping) -->
-<div class="flex items-center gap-2 whitespace-nowrap">
-<button class="bg-[#27272a] hover:bg-[#323236] text-zinc-200 border border-[#3f3f46] text-xs font-mono px-3 py-1.5 rounded-[4px] transition-colors flex items-center gap-1">
-<span class="material-symbols-outlined text-[13px] text-zinc-400">bug_report</span>
-                Dry-Run Revert
-              </button>
-<button class="bg-[#e11d48] hover:bg-[#f43f5e] text-white font-medium text-xs font-mono px-3.5 py-1.5 rounded-[4px] transition-colors flex items-center gap-1.5">
-<span class="material-symbols-outlined text-[14px]">undo</span>
-                Revert to 6b2f90
-              </button>
+<!-- MODAL FOOTER (h-12, #18181b equivalent) -->
+<footer class="h-12 px-space-md bg-surface-container flex items-center justify-between shrink-0 font-code-md text-code-md" style="border-top: 1px solid #27272a;">
+<!-- Left: GPG & SHA Identification -->
+<div class="flex items-center gap-space-xs text-on-surface-variant text-label-sm">
+<span>Commit SHA: <span class="text-on-surface font-semibold">6b2f90a8e1b...</span></span>
+<span class="text-outline">•</span>
+<div class="flex items-center gap-1 text-secondary"><span class="material-symbols-outlined text-[15px]">verified_user</span><span>Signed by GPG (7F2B3E)</span></div>
+</div>
+<!-- Right: Action Buttons (Single-line, Zero wrap) -->
+<div class="flex items-center gap-space-xs whitespace-nowrap">
+<button class="h-8 px-space-md rounded bg-surface-variant hover:bg-surface-bright text-on-surface font-code-md text-label-sm transition-colors flex items-center gap-1.5" style="outline: 1px solid #27272a;">
+<span class="material-symbols-outlined text-[14px] text-outline">science</span>
+<span>Dry-Run Revert</span>
+</button>
+<button class="h-8 px-space-md rounded bg-error hover:bg-error-dim text-on-error font-headline-sm text-label-sm font-semibold transition-colors flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px]">undo</span>
+<span>Revert to 6b2f90</span>
+</button>
 </div>
 </footer>
 </main>
 </div>
 </div>
 </div>
+</div></main>
+</div>
+</div>
+<!-- ==================== DIMMED BACKDROP OVERLAY ==================== -->
 </body></html>
