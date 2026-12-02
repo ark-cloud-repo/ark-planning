@@ -3,11 +3,11 @@
 - **Stitch Project:** `projects/4222719063356385769` (`Ark — Cloud OS Console`)
 - **Design System Asset:** `assets/13363903522452432569` (`Ark Oxide Dark (Violet)`, Zero-Green Palette)
 
-## Generated Core Screens (`1280x1024` Desktop @ 2x)
+## Active Canvas Screens (`1280x1024` Desktop @ 2x, 2×2 Grid at Origin)
 
 | ID | Screen Resource | Title | Local PNG | Local HTML |
 | :--- | :--- | :--- | :--- | :--- |
-| `01-workloads-inspector` | `projects/4222719063356385769/screens/c7f0528716d34f3ebcdeccba36f49d98` | Ark Cloud OS — Workloads Console (Electric Violet & Sky Blue) | [01-workloads-inspector.png](./stitch/01-workloads-inspector.png) | [01-workloads-inspector.html](./stitch/01-workloads-inspector.html) |
-| `02-networks-topology` | `projects/4222719063356385769/screens/d6224c04170b4bf9880ae674e213cd3a` | Ark Cloud OS — Networks Topology (Electric Violet & Sky Blue) | [02-networks-topology.png](./stitch/02-networks-topology.png) | [02-networks-topology.html](./stitch/02-networks-topology.html) |
-| `03-timemachine-rollback` | `projects/4222719063356385769/screens/9c6970f9effe4e65ad28b9dfe1a3d1e5` | Ark Cloud OS — Audit & Rollback Time-Machine (Electric Violet & Sky Blue) | [03-timemachine-rollback.png](./stitch/03-timemachine-rollback.png) | [03-timemachine-rollback.html](./stitch/03-timemachine-rollback.html) |
-| `04-nodes-upgrade` | `projects/4222719063356385769/screens/c4c97fca59db4dca83d40e2d07f45914` | Ark Cloud OS — Nodes Console (Single-Node Safe Upgrade - Electric Violet & Sky Blue) | [04-nodes-upgrade.png](./stitch/04-nodes-upgrade.png) | [04-nodes-upgrade.html](./stitch/04-nodes-upgrade.html) |
+| `01-workloads-inspector` | `projects/4222719063356385769/screens/7d57c8886a294ecea0ecb2e5430aa8a8` | 01. Workloads + Inspector + Console | [01-workloads-inspector.png](./stitch/01-workloads-inspector.png) | [01-workloads-inspector.html](./stitch/01-workloads-inspector.html) |
+| `02-networks-topology` | `projects/4222719063356385769/screens/8e01510e438d4c6dbea32a2ea0a20ab8` | 02. Networks Topology (Kube-OVN) | [02-networks-topology.png](./stitch/02-networks-topology.png) | [02-networks-topology.html](./stitch/02-networks-topology.html) |
+| `03-timemachine-rollback` | `projects/4222719063356385769/screens/b362dd69e63c40d39f1a5be9a6d84eb2` | 03. Audit & Rollback Time-Machine | [03-timemachine-rollback.png](./stitch/03-timemachine-rollback.png) | [03-timemachine-rollback.html](./stitch/03-timemachine-rollback.html) |
+| `04-nodes-upgrade` | `projects/4222719063356385769/screens/e07670095f7e4bd4a92fd2fd3ba9c31e` | 04. Nodes — Single-Node Safe Upgrade | [04-nodes-upgrade.png](./stitch/04-nodes-upgrade.png) | [04-nodes-upgrade.html](./stitch/04-nodes-upgrade.html) |
