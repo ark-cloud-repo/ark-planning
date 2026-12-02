@@ -114,3 +114,40 @@ Controlled solely via Kubernetes Node Labels & Taints:
 - **VMware vSphere:** vCenter API inventory extraction -> `nbdkit-vddk` CBT base copy to KubeVirt RWX PVC -> cutover delta sync -> `virt-v2v` VirtIO driver injection -> boot with identical MAC/IP.
 - **OpenStack:** Neutron VPC/Subnet/SecurityGroup 1:1 translation into Kube-OVN CRDs + Cinder/Glance NBD streaming (zero-copy RBD metadata attach when sharing Ceph).
 - **Proxmox VE:** `/api2/json` inventory scan + QEMU NBD drive mirroring.
+
+---
+
+## 9. UI/UX Phased Evolution Architecture (Classic Core First -> Next-Gen TODOs)
+
+> **CRITICAL DIRECTIVE FOR AGENTS:**
+> Phase 1–2 implements **strictly the Classic Core UI** (high-density tables, right slide-over creation drawers, immediate commits, action-centric audit log table, fuzzy `Cmd+K` jump).
+> However, Phase 1 MUST enforce the **Forward-Compatible Contracts** below so Phase 5 Next-Gen UX features activate without rewriting the backend or frontend state layer.
+
+### 9.1. Phase 1–2: Classic Core UI (Immediate Implementation Scope)
+1. **Classic High-Density Data Tables (Default Fixed Views):**
+   - `Workloads Table`: `[Type(VM/Pod)] | [Name] | [Subnet] | [Static IP (Mono)] | [Node] | [Specs (CPU/RAM/Disk)] | [Status Badge] | [Actions (Console / Migrate / Delete)]`
+   - `Networks Table`: `VPC List` -> nested `Subnet Table (CIDR, VLAN ID, Gateway, Allocated IP Count / Total Pool)`
+   - `Storage Table`: Top `Active CSI Adapter Switcher (Longhorn / Rook-Ceph)` + bottom `PVC Volume & Snapshot Table`
+   - `Nodes Table`: `Talos Node List` + role toggle checkboxes (`[x] Controller`, `[x] Compute`, `[x] Storage`, `[x] Network-GW`)
+2. **Classic Step-by-Step Creation Drawer (Right Slide-Over Form):**
+   - `[+ New Workload]` / `[+ New Subnet]` opens a standard right slide-over form.
+   - `onBlur` on static IP/spec inputs calls `TransactionService.ValidateTransaction` (`mode: IMMEDIATE`) and displays inline `Dry-Run Passed` (`#38bdf8` Sky Blue) or `IP Conflict` (`#f43f5e` Rose) beneath the form.
+   - `[Commit & Deploy]` calls `TransactionService.CommitTransaction` immediately (no staging cart in Phase 1) and renders `Provisioning` (`#fbbf24` Amber) in the table row.
+3. **Classic Action-Centric Audit Log Table & One-Click Revert:**
+   - Top bar `[Audit History]` opens the classic activity table (`[Revision (7-char)] | [Timestamp] | [Actor & IP] | [Action Summary] | [Status] | [Details / Impact] | [Rollback]`), preserving **Invisible GitOps** (semantic actions only; zero raw Git diffs or YAML paths).
+4. **Classic `Cmd+K` Quick Jumper:**
+   - Pure fuzzy substring matching (no AI NL parsing) for menu jumps (`Go to Networks`) and resource row focus by IP/VM name.
+
+### 9.2. Forward-Compatible Contracts (Enforced from Phase 1)
+1. **Unified Batch `TransactionService` (`ark-proto/proto/ark/v1/transaction.proto`):**
+   - Single-item classic forms always submit `operations: [...]` arrays to `ValidateTransaction` / `CommitTransaction` with `mode: TRANSACTION_MODE_IMMEDIATE` (Phase 5 unlocks `TRANSACTION_MODE_STAGED`).
+2. **Frontend `TransactionStore` (Zustand):**
+   - Defines `draftQueue: TransactionOperation[]` from Day 1. Phase 1 form submissions call `commitTransaction([singleOp])` directly; Phase 5 connects `addToDraft(op)`.
+3. **Topology-Ready `ResourceRelations` (`common.proto`):**
+   - `Workload`, `Subnet`, and `Volume` responses include `relations: { vpc_id, subnet_id, node_id, volume_ids }`, rendered as table columns in Phase 1 and reused directly as 2D graph edges in Phase 5.
+
+### 9.3. [TODO / Post-MVP Backlog] Phase 5: Next-Gen Spatial & AI UX
+- **[ ] TODO-UX 1: Transactional Draft Cart ("Terraform Plan in UI")** — Toggleable staging cart (`draftQueue` + `TRANSACTION_MODE_STAGED`) validating bundled VPC + Subnet + multi-VM changes in one Dry-Run and committing atomically.
+- **[ ] TODO-UX 2: Spatial Patch-Bay Canvas (`@xyflow/react`) & Live `ovn-trace` Packet Debugger** — 2D patch-bay wiring (`eth0` drag-to-subnet binding DHCP/DNS) and interactive `ovn-trace` hop highlighting between two selected VMs.
+- **[ ] TODO-UX 3: Visual Time-Machine Scrubbing Slider & Cherry-Pick Restore** — Timeline scrubber calling `ActivityService.GetRevisionSnapshot` to compare past vs. current resource graphs and cherry-pick single-resource restoration.
+- **[ ] TODO-UX 4: `Jev` Ghost Blueprint Compiler (AI Intent Staging)** — `Cmd+K` natural language prompts compiled by `Jev` into `TransactionOperation[]` Ghost State previews with Dry-Run badges confirmed on Enter.

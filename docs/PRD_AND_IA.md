@@ -64,7 +64,24 @@ Every primary view shares an invariant 5-Zone Oxide+Linear desktop shell:
 
 ---
 
-## 4. Phase 0 Screen & Wireframe Inventory
+## 4. Phased Rollout Scope (Classic Core First -> Phase 5 Next-Gen UX)
+
+### Phase 1–2: Classic Core UI (Immediate Implementation Scope)
+- **Default Views:** High-density Data Tables for `Workloads`, `Networks` (VPC list + nested Subnets), `Storage` (CSI switcher + Volumes/Snapshots), and `Nodes` (role checkboxes + upgrade safety gate).
+- **Creation Flow:** Right slide-over drawer with `onBlur` `ValidateTransaction` inline status (`Dry-Run Passed` `#38bdf8` / `Conflict` `#f43f5e`) and immediate `[Commit & Deploy]` via `CommitTransaction` (`mode: IMMEDIATE`).
+- **Audit & Rollback:** Classic action-centric Audit Log table (`[Revision] | [Timestamp] | [Actor & IP] | [Action Summary] | [Status] | [Details/Impact] | [Rollback]`), exposing semantic actions only (no raw Git/YAML diffs).
+- **Navigation (`Cmd+K`):** Fast fuzzy substring jump across menus, IPs, and resource rows.
+- **Zustand `TransactionStore` Contract:** Exposes `draftQueue: TransactionOperation[]`, `addToDraft(op)`, and `commitTransaction(ops)` from Day 1; Phase 1 calls `commitTransaction([singleOp])` directly.
+
+### Phase 5 [TODO / Post-MVP]: Next-Gen Spatial & AI UX
+- **[ ] TODO-UX 1:** Transactional Draft Cart (`TRANSACTION_MODE_STAGED`, multi-resource bundled Dry-Run + atomic commit).
+- **[ ] TODO-UX 2:** Spatial Patch-Bay Canvas (`@xyflow/react`) & live `ovn-trace` packet path debugger (powered by `relations` fields).
+- **[ ] TODO-UX 3:** Visual Time-Machine Scrubbing Slider (`GetRevisionSnapshot`) & single-resource cherry-pick restore.
+- **[ ] TODO-UX 4:** `Jev` Ghost Blueprint Compiler (AI intent -> staged `TransactionOperation[]` Ghost State in `Cmd+K`).
+
+---
+
+## 5. Phase 0 Screen & Wireframe Inventory (Reference & Phase 5 Visual Targets)
 
 | Wireframe ID | View / Modal | Key Demonstrated Capabilities |
 | :--- | :--- | :--- |

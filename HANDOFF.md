@@ -39,5 +39,12 @@ Read this file first when resuming **Ark** inside an Antigravity Remote Agent cl
    - `BootstrapDAG.tla`: 71 states generated, 32 distinct states, depth 12, 0 errors.
 2. **Central gRPC Contract (`ark-proto`):**
    - Buf/Protobuf + ConnectRPC definitions (`WorkloadService`, `NetworkService`, `StorageService`, `NodeService`, `ActivityService`, `PluginService`) and `plugin-manifest.schema.json`.
-3. **Phase 1 (`ark-web-console` & `ark-control-plane`):**
-   - Scaffold React/TS + Tailwind + React Flow + ConnectRPC client from `design/stitch/*.html` & `design/DESIGN.md`, and Go Control Plane emitting `everystate conform` traces.
+3. **Phase 1 (`ark-web-console` & `ark-control-plane`) — Classic Core First:**
+   - Implement **strictly Classic Core UI** first (`Workloads`, `Networks`, `Storage`, `Nodes` high-density tables, right slide-over creation drawer with `onBlur` `ValidateTransaction` + immediate `CommitTransaction`, classic action-centric Audit table, fuzzy `Cmd+K` jumper) using strict Zero-Green Electric Violet tokens from `design/DESIGN.md`.
+   - Enforce Forward-Compatible Contracts from Day 1: `TransactionService` (`operations[]`, `IMMEDIATE`/`STAGED`), `ResourceRelations` (`vpc_id`, `subnet_id`, `node_id`, `volume_ids`), and Zustand `TransactionStore` (`draftQueue` + `commitTransaction`).
+   - Go Control Plane emits `everystate conform` traces.
+4. **Phase 5 (`[TODO / Post-MVP]` Next-Gen Spatial & AI UX):**
+   - `TODO-UX 1`: Transactional Draft Cart (`TRANSACTION_MODE_STAGED`).
+   - `TODO-UX 2`: Spatial Patch-Bay Canvas (`@xyflow/react`) & live `ovn-trace` debugger (using Phase 1 `relations` + Stitch `02` reference).
+   - `TODO-UX 3`: Visual Time-Machine Scrubbing Slider (`GetRevisionSnapshot`) & cherry-pick restore.
+   - `TODO-UX 4`: `Jev` Ghost Blueprint Compiler (`Cmd+K` AI intent staging).
