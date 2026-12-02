@@ -51,7 +51,8 @@ Every mutating RPC (`Create`, `Update`, `Delete`) passes 3 enforced stages befor
    - Admission webhook or RBAC rejections are parsed into structured field errors and returned immediately (HTTP 422/403) with zero Git commit; Stage 1 lock is released.
 3. **Stage 3 — Atomic Single-Folder Commit & Safe Watchdog:**
    - Enforces the **1 Resource = 1 Isolated Directory** invariant (e.g., `tenants/<tenant>/vms/<vm-name>/`).
-   - Writes all correlated manifests in a single atomic commit tagged with `[AUDIT] actor=... ip=... action=... op=create|update|delete target=...`.
+   - Writes all correlated manifests in a single atomic commit tagged with `[AUDIT] actor=... ip=... action=... op=create|update|delete target=...` and a structured `Ark-Action-Events` trailer/metadata payload (`CREATE_VM`, `ADD_NIC`, `CREATE_NETWORK`, `ATTACH_FLOATING_IP`, `ATTACH_VOLUME`, `RESIZE_VM`, `UPDATE_SG_RULE`, `AUTO_REVERT`, plus structured `before -> after` attribute deltas).
+   - **Strict Invisible GitOps UI Rule:** The web console NEVER exposes raw Git diffs, branch names, or Kubernetes YAML file paths to operators; the Time-Machine renders exclusively structured semantic infrastructure actions and plain-language rollback impact previews.
    - Triggers Flux path-scoped reconciliation immediately and launches an asynchronous `Watchdog` monitor.
    - **Watchdog Safety Rules:**
      - **Create vs. Update Separation:** A failed `Create` rolls back cleanly so Flux `prune: true` removes orphaned ports/volumes/VMs. A failed `Update` **never deletes a running VM**—it restores only the target directory's previous Git tree snapshot.

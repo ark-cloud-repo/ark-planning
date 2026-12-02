@@ -21,7 +21,7 @@ Every primary view shares an invariant 5-Zone Oxide+Linear desktop shell:
 1. **Zone 1 — Top GitOps & Audit Bar (`36px` height):**
    - **Left:** Ark mark + Cluster/Tenant switcher (`prod-core`, `staging-edge`, `default`).
    - **Center:** `Cmd+K` Quick Navigator (jump-only navigation to any VM, Pod, IP, CIDR, VLAN, Node, or settings section in `<100ms`; never executes destructive actions directly from the command bar).
-   - **Right:** Live GitOps sync pill (`● Synced rev: 7c4e1a` / `● Reconciling` / `● Reverting`) + **`[⏪ Audit & Rollback]`** button opening the Time-Machine modal.
+   - **Right:** Live sync pill (`● Synced · Rev #7c4e1a` / `● Reconciling` / `● Reverting`) + **`[⏪ Audit & Rollback]`** button opening the Activity & Rollback Time-Machine modal.
 2. **Zone 2 — Left Sidebar (`220px` fixed width):**
    - **`[CORE]` (4 immutable items):**
      1. `Workloads` (Unified VM + Pod management)
@@ -52,11 +52,11 @@ Every primary view shares an invariant 5-Zone Oxide+Linear desktop shell:
 1. Operator views `React Flow` topology showing `External Physical Switch` -> `VPC` -> `Subnets (VLAN/CIDR)` -> attached `VMs & Pods`.
 2. Clicking a Subnet opens the Right Inspector showing IP allocation density (`14 / 254 IPs`), Gateway, VLAN tag, Security Group rules, and any active plugin tab (e.g., `DNS/DHCP Sync` from `ext-dns-dhcp`).
 
-### Flow C: Audit & Rollback Time-Machine (`Top Bar -> Audit & Rollback`)
-1. Operator opens the Time-Machine Modal from the Top Bar.
-2. Left pane lists atomic bare-Git commits with actor, timestamp, action badge (`CREATE`, `UPDATE`, `AUTO-REVERT`), and target path.
-3. Right pane displays the unified YAML diff, 3-stage verification timings, and Watchdog status.
-4. Clicking `[Dry-Run Revert]` validates revert safety via Stage 2; `[⏪ Revert]` executes atomic rollback (or conflict-safe forward tree-restore commit).
+### Flow C: Activity & Rollback Time-Machine (`Top Bar -> Audit & Rollback`)
+1. Operator opens the Time-Machine Modal from the Top Bar. No raw Git diffs, branches, or YAML paths are ever displayed.
+2. Left pane lists semantic infrastructure actions (`Create VM`, `Add NIC`, `Create Network`, `Attach Floating IP`, `Attach Volume`, `Auto-Reverted`) with actor, timestamp, revision ID, and applied/reverted status.
+3. Right pane displays the **Structured Action Breakdown** (e.g., `[CREATE VM] vm-api-02 · 8 vCPU / 16 GiB`, `[ADD NIC] eth0 -> subnet-app 10.20.1.14`, `[ATTACH FLOATING IP] 203.0.113.45 -> 10.20.1.14`), validation timings, and a plain-language **Rollback Impact Preview** listing exact resources that will be detached or removed.
+4. Clicking `[Simulate Rollback]` runs Stage 2 validation; `[⏪ Rollback Before #rev]` executes atomic rollback (or conflict-safe forward restore).
 
 ### Flow D: Safe Node Upgrade (`Nodes`)
 1. **Multi-Node:** Clicking `[Upgrade Node]` automatically shows Live Migration drain plan (`EvictionStrategy: LiveMigrate`) and proceeds with zero downtime.
@@ -70,5 +70,5 @@ Every primary view shares an invariant 5-Zone Oxide+Linear desktop shell:
 | :--- | :--- | :--- |
 | `01-workloads-inspector` | Workloads (Table + Inspector + On-Demand Console) | Unified KVM+Pod rows, monospace technical columns, 5-Zone shell, Right Inspector, floating console overlay |
 | `02-networks-topology` | Networks (Kube-OVN Topology + Inspector) | React Flow VPC/Subnet/VM/Pod wiring, CIDR utilization, Security Group rules, Extension Inspector tab |
-| `03-timemachine-rollback` | Audit & Rollback Time-Machine Modal | Atomic commit log, `AUTO-REVERT` badge, monospace YAML diff, 3-stage timings, `[Dry-Run Revert]` / `[Revert]` |
+| `03-timemachine-rollback` | Activity & Rollback Time-Machine Modal | Semantic action timeline (`Create VM`, `Add NIC`, `Create Network`, `Attach Floating IP`), structured delta cards, rollback impact preview, `[Simulate Rollback]` / `[Rollback]` |
 | `04-nodes-upgrade` | Nodes & Single-Node Safe Upgrade Modal | Talos A/B slot status, node role tags, Single-Node warning, 5-step shutdown/quiesce/reboot gate + checkbox |

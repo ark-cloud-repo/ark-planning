@@ -48,7 +48,7 @@ Reference: [`github.com/e2e-inc/e2e`](https://github.com/e2e-inc/e2e).
 Critical user journeys combine goal-driven natural language agent steps (`agent.act`, `agent.assert`) with deterministic Playwright-style assertions (`expect`) against exact monospace technical values (IPs, commit hashes, status pills):
 1. Unified VM + Pod creation showing Stage 1/2/3 live transition and `Running` state.
 2. Kube-OVN VPC/Subnet creation + topology wiring + security group rule verification.
-3. Audit & Rollback Time-Machine inspection (`YAML diff` + 1-click revert verification).
+3. Activity & Rollback Time-Machine inspection (semantic action log & rollback impact preview verification).
 4. Single-Node Safe Upgrade confirmation gate and sequenced step visualization.
 5. On-Demand floating Console overlay lifecycle (`>_ Console` open/close, no persistent dock).
 

@@ -30,8 +30,9 @@ Ark's interface is an engineered precision instrument inspired by Oxide Computer
 - `--status-reconciling`: `#fbbf24` (`amber-400`) — `Reconciling`, `Dry-Run`, `Provisioning`, `Single-Node Warning`
 - `--status-migrating`: `#e879f9` (`fuchsia-400`) — `Live Migrating`, `Block Streaming`
 - `--status-failed`: `#f43f5e` (`rose-500`) — `Failed`, `Auto-Reverted`, `Destructive Action`
-- `--diff-add`: `#38bdf8` / `#8b5cf6` subtle tint (`rgba(56, 189, 248, 0.12)`) — YAML Diff additions
-- `--diff-del`: `#f43f5e` subtle tint (`rgba(244, 63, 94, 0.14)`) — YAML Diff deletions
+- `--action-add`: `#38bdf8` subtle tint (`rgba(56, 189, 248, 0.12)`) — Created / Attached action cards (`Create VM`, `Add NIC`, `Create Network`)
+- `--action-modify`: `#8b5cf6` subtle tint (`rgba(139, 92, 246, 0.12)`) — Modified specs / Attached Floating IP / Routing updates
+- `--action-remove`: `#f43f5e` subtle tint (`rgba(244, 63, 94, 0.14)`) — Detached / Deleted / Auto-Reverted / Rollback impact preview
 
 ---
 
@@ -41,7 +42,7 @@ Ark's interface is an engineered precision instrument inspired by Oxide Computer
    - Tight letter-spacing (`-0.01em`), crisp weights (`400`, `500`, `600`).
    - Dense control sizing: `12px`–`13px` body/table labels, `11px` uppercase tracked section headers (`[CORE]`, `[EXTENSIONS]`).
 2. **Technical Data (`JetBrains Mono` — 100% Mandatory):**
-   - **Every** IP address, CIDR block, MAC address, VLAN ID, Git commit hash, UUID, CPU/RAM/Disk capacity, YAML diff, Node Role tag, and Console output MUST render in `JetBrains Mono` with `font-variant-numeric: tabular-nums`.
+   - **Every** IP address, CIDR block, MAC address, VLAN ID, Revision ID, UUID, CPU/RAM/Disk capacity, structured action delta value, Node Role tag, and Console output MUST render in `JetBrains Mono` with `font-variant-numeric: tabular-nums`.
 
 ---
 
