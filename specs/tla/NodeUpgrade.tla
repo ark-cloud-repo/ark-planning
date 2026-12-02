@@ -104,6 +104,10 @@ CompleteRestore ==
     /\ phase' = "Done"
     /\ UNCHANGED <<userConfirmed, slotActive, healthStatus>>
 
+TerminalStutter ==
+    /\ phase \in {"Done", "RolledBack"}
+    /\ UNCHANGED vars
+
 Next ==
     \/ RequestUpgrade
     \/ ConfirmSingleNodeShutdown
@@ -116,6 +120,7 @@ Next ==
     \/ HealthPasses
     \/ HealthFailsTriggersRollback
     \/ CompleteRestore
+    \/ TerminalStutter
 
 Spec == Init /\ [][Next]_vars
 

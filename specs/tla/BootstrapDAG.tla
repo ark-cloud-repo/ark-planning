@@ -24,7 +24,7 @@ Init ==
 
 PromoteStage(s) ==
     /\ stageState[s] = "Pending"
-    /\ (s = 0 \/ stageState[s - 1] = "Healthy")
+    /\ IF s = 0 THEN TRUE ELSE stageState[s - 1] = "Healthy"
     /\ stageState' = [stageState EXCEPT ![s] = "Healthy"]
     /\ UNCHANGED <<systemRelease, reconciledRelease, infraReconcileCount, tenantPendingPaths>>
 

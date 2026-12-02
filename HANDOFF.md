@@ -32,10 +32,12 @@ Read this file first when resuming **Ark** inside an Antigravity Remote Agent cl
 - **Screens & Local HTML/PNGs:** See [design/STITCH_MANIFEST.md](./design/STITCH_MANIFEST.md) and [design/stitch/](./design/stitch/).
 
 ## 5. Immediate Next Backlog
-1. **Fix & Verify TLA+ Specs (`everystate`):**
-   - Note: In `specs/tla/GitOpsWatchdog.tla`, ensure `ProvisionSucceeds` (or a completion reset step) resets `requests[r]` from `"Done"` back to `"Idle"` so `StartUpdate(r)` is reachable during model checking.
-   - Install/build `github.com/mattzcarey/everystate` and run model checks on all 3 `.tla` + `.cfg` pairs.
-2. **Initialize `ark-proto`:**
-   - Create `buf.yaml`, `buf.gen.yaml`, Protobuf/ConnectRPC definitions (`WorkloadService`, `NetworkService`, `StorageService`, `NodeService`, `ActivityService` with `Ark-Action-Events`, `PluginService`), and `plugin-manifest.schema.json`.
-3. **Phase 1 (`ark-web-console`):**
-   - Scaffold React/TS + Tailwind + React Flow + ConnectRPC client using the downloaded Stitch HTML/CSS baselines in `design/stitch/*.html` and strict tokens from `design/DESIGN.md`.
+1. **Verified TLA+ Specs (`everystate 0.4.6` — Passed):**
+   - `GitOpsWatchdog.tla`: 7,676 states generated, 3,019 distinct states, depth 23, 0 errors (`NoDoubleIPAllocation`, `EachResourceAtMostOneIP`, `RunningVMRetainsIPLock`, `NoZombieAfterCreateFail`, `UpdateNeverDeletesRunningVM`, `LockReleasedOnTerminalState`).
+   - `NodeUpgrade.tla` (`SingleNode=TRUE`): 15 states generated, 13 distinct states, depth 12, 0 errors.
+   - `NodeUpgradeMulti.cfg` (`SingleNode=FALSE`): 9 states generated, 7 distinct states, depth 6, 0 errors.
+   - `BootstrapDAG.tla`: 71 states generated, 32 distinct states, depth 12, 0 errors.
+2. **Central gRPC Contract (`ark-proto`):**
+   - Buf/Protobuf + ConnectRPC definitions (`WorkloadService`, `NetworkService`, `StorageService`, `NodeService`, `ActivityService`, `PluginService`) and `plugin-manifest.schema.json`.
+3. **Phase 1 (`ark-web-console` & `ark-control-plane`):**
+   - Scaffold React/TS + Tailwind + React Flow + ConnectRPC client from `design/stitch/*.html` & `design/DESIGN.md`, and Go Control Plane emitting `everystate conform` traces.

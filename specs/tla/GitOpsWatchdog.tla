@@ -1,7 +1,7 @@
 ---- MODULE GitOpsWatchdog ----
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Resources, IPs, MaxHeartbeats
+CONSTANTS Resources, IPs, MaxHeartbeats, MaxSpec, MaxRevs
 
 VARIABLES
     requests,
@@ -33,6 +33,8 @@ Init ==
 StartCreate(r, ip) ==
     /\ requests[r] = "Idle"
     /\ clusterState[r] = "Absent"
+    /\ committedSpec[r] = 0
+    /\ treeRev < MaxRevs
     /\ ipLock[ip] = "Free"
     /\ ipLock' = [ipLock EXCEPT ![ip] = r]
     /\ requests' = [requests EXCEPT ![r] = "PreFlight"]
@@ -40,8 +42,10 @@ StartCreate(r, ip) ==
     /\ UNCHANGED <<committedSpec, clusterState, watchdogState, heartbeats, treeRev>>
 
 StartUpdate(r) ==
-    /\ requests[r] = "Idle"
+    /\ requests[r] \in {"Idle", "Done", "Reverted"}
     /\ clusterState[r] = "Running"
+    /\ committedSpec[r] < MaxSpec
+    /\ treeRev < MaxRevs
     /\ requests' = [requests EXCEPT ![r] = "PreFlight"]
     /\ committedOp' = [committedOp EXCEPT ![r] = "Update"]
     /\ UNCHANGED <<ipLock, committedSpec, clusterState, watchdogState, heartbeats, treeRev>>
@@ -53,6 +57,7 @@ PassPreFlight(r) ==
 
 PassDryRunAndCommit(r) ==
     /\ requests[r] = "DryRun"
+    /\ treeRev < MaxRevs
     /\ requests' = [requests EXCEPT ![r] = "Committed"]
     /\ committedSpec' = [committedSpec EXCEPT ![r] = @ + 1]
     /\ clusterState' = [clusterState EXCEPT ![r] = IF committedOp[r] = "Create" THEN "Provisioning" ELSE clusterState[r]]
@@ -64,7 +69,9 @@ PassDryRunAndCommit(r) ==
 FailDryRun(r) ==
     /\ requests[r] \in {"PreFlight", "DryRun"}
     /\ requests' = [requests EXCEPT ![r] = "Rejected"]
-    /\ ipLock' = [ip \in IPs |-> IF ipLock[ip] = r THEN "Free" ELSE ipLock[ip]]
+    /\ ipLock' = IF committedOp[r] = "Create"
+                 THEN [ip \in IPs |-> IF ipLock[ip] = r THEN "Free" ELSE ipLock[ip]]
+                 ELSE ipLock
     /\ committedOp' = [committedOp EXCEPT ![r] = "None"]
     /\ UNCHANGED <<committedSpec, clusterState, watchdogState, heartbeats, treeRev>>
 
@@ -98,7 +105,7 @@ CompleteSafeRollback(r) ==
     /\ watchdogState[r] = "Restoring"
     /\ requests' = [requests EXCEPT ![r] = "Reverted"]
     /\ watchdogState' = [watchdogState EXCEPT ![r] = "Cleared"]
-    /\ treeRev' = treeRev + 1
+    /\ treeRev' = IF treeRev < MaxRevs THEN treeRev + 1 ELSE treeRev
     /\ IF committedOp[r] = "Create"
        THEN /\ clusterState' = [clusterState EXCEPT ![r] = "Deleted"]
             /\ ipLock' = [ip \in IPs |-> IF ipLock[ip] = r THEN "Free" ELSE ipLock[ip]]
@@ -107,6 +114,12 @@ CompleteSafeRollback(r) ==
             /\ committedSpec' = [committedSpec EXCEPT ![r] = @ - 1]
             /\ ipLock' = ipLock
     /\ UNCHANGED <<committedOp, heartbeats>>
+
+TerminalStutter ==
+    /\ \A r \in Resources :
+        /\ watchdogState[r] \in {"Inactive", "Cleared"}
+        /\ requests[r] \notin {"PreFlight", "DryRun", "Committed"}
+    /\ UNCHANGED vars
 
 Next ==
     \/ \E r \in Resources, ip \in IPs : StartCreate(r, ip)
@@ -120,6 +133,7 @@ Next ==
         \/ TransientPullError(r)
         \/ FatalFailureTriggersRevert(r)
         \/ CompleteSafeRollback(r)
+    \/ TerminalStutter
 
 Spec == Init /\ [][Next]_vars
 
@@ -127,13 +141,23 @@ TypeOK ==
     /\ requests \in [Resources -> RequestStates]
     /\ ipLock \in [IPs -> Resources \cup {"Free"}]
     /\ committedOp \in [Resources -> Ops]
+    /\ committedSpec \in [Resources -> 0..MaxSpec]
     /\ clusterState \in [Resources -> ClusterStates]
     /\ watchdogState \in [Resources -> WatchdogStates]
     /\ heartbeats \in [Resources -> 0..MaxHeartbeats]
+    /\ treeRev \in 0..MaxRevs
 
 NoDoubleIPAllocation ==
     \A ip \in IPs :
         ipLock[ip] = "Free" \/ (\E r \in Resources : ipLock[ip] = r)
+
+EachResourceAtMostOneIP ==
+    \A r \in Resources, ip1 \in IPs, ip2 \in IPs :
+        (ipLock[ip1] = r /\ ipLock[ip2] = r) => ip1 = ip2
+
+RunningVMRetainsIPLock ==
+    \A r \in Resources :
+        clusterState[r] = "Running" => \E ip \in IPs : ipLock[ip] = r
 
 NoZombieAfterCreateFail ==
     \A r \in Resources :
@@ -145,7 +169,7 @@ UpdateNeverDeletesRunningVM ==
 
 LockReleasedOnTerminalState ==
     \A r \in Resources :
-        requests[r] \in {"Rejected", "Reverted"} /\ committedOp[r] # "Update" =>
+        (clusterState[r] \in {"Absent", "Deleted"} /\ requests[r] \in {"Idle", "Rejected", "Reverted"}) =>
             \A ip \in IPs : ipLock[ip] # r
 
 ====
