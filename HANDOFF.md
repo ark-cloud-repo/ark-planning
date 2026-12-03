@@ -31,20 +31,24 @@ Read this file first when resuming **Ark** inside an Antigravity Remote Agent cl
 - **Design System Asset:** `assets/8113409105749475353` (`Ark Oxide Dark — Electric Violet`, `#8B5CF6` primary, `#38BDF8` sky-blue healthy/synced, `#E879F9` fuchsia migrating, `#FBBF24` amber warning, `#F43F5E` rose danger/rollback — **zero green**).
 - **Screens & Local HTML/PNGs:** See [design/STITCH_MANIFEST.md](./design/STITCH_MANIFEST.md) and [design/stitch/](./design/stitch/).
 
-## 5. Immediate Next Backlog
+## 5. Implementation Status & Remaining Backlog
 1. **Verified TLA+ Specs (`everystate 0.4.6` — Passed):**
    - `GitOpsWatchdog.tla`: 7,676 states generated, 3,019 distinct states, depth 23, 0 errors (`NoDoubleIPAllocation`, `EachResourceAtMostOneIP`, `RunningVMRetainsIPLock`, `NoZombieAfterCreateFail`, `UpdateNeverDeletesRunningVM`, `LockReleasedOnTerminalState`).
    - `NodeUpgrade.tla` (`SingleNode=TRUE`): 15 states generated, 13 distinct states, depth 12, 0 errors.
    - `NodeUpgradeMulti.cfg` (`SingleNode=FALSE`): 9 states generated, 7 distinct states, depth 6, 0 errors.
    - `BootstrapDAG.tla`: 71 states generated, 32 distinct states, depth 12, 0 errors.
-2. **Central gRPC Contract (`ark-proto`):**
-   - Buf/Protobuf + ConnectRPC definitions (`WorkloadService`, `NetworkService`, `StorageService`, `NodeService`, `ActivityService`, `PluginService`) and `plugin-manifest.schema.json`.
-3. **Phase 1 (`ark-web-console` & `ark-control-plane`) — Classic Core First:**
-   - Implement **strictly Classic Core UI** first (`Workloads`, `Networks`, `Storage`, `Nodes` high-density tables, right slide-over creation drawer with `onBlur` `ValidateTransaction` + immediate `CommitTransaction`, classic action-centric Audit table, fuzzy `Cmd+K` jumper) using strict Zero-Green Electric Violet tokens from `design/DESIGN.md`.
-   - Enforce Forward-Compatible Contracts from Day 1: `TransactionService` (`operations[]`, `IMMEDIATE`/`STAGED`), `ResourceRelations` (`vpc_id`, `subnet_id`, `node_id`, `volume_ids`), and Zustand `TransactionStore` (`draftQueue` + `commitTransaction`).
-   - Go Control Plane emits `everystate conform` traces.
-4. **Phase 5 (`[TODO / Post-MVP]` Next-Gen Spatial & AI UX):**
+2. **Completed Pre-Cluster Repositories (7 of 7 Complete & Verified):**
+   - `ark-planning/`: Master Blueprint v2, PRD/IA, Zero-Green `DESIGN.md`, Stitch wireframes, TLA+ formal specs, standards.
+   - `ark-proto/`: Buf/Protobuf + ConnectRPC contracts (`Workload`, `Network`, `Storage`, `Node`, `Activity`, `Plugin`, `Transaction`) & `plugin-manifest.schema.json`.
+   - `ark-control-plane/`: Go Control Plane (`--mode=standalone|kubernetes` with `pkg/k8s/` `client-go` Dry-Run, K8s `Lease`, `ClusterSyncer`, KubeVirt VNC/Serial/Exec `SubresourceDialer`, `FluxNotifier` + `GitMirrorRunner`, `pkg/plugins/` scanner, `Dockerfile`, `deploy/k8s/`, `everystate conform` trace tests).
+   - `ark-web-console/`: Classic Core UI (Zero-Green Electric Violet, high-density tables, `onBlur` dry-run drawer, action-centric Time-Machine, `Cmd+K`, Nginx reverse proxy `Dockerfile`, `deploy/k8s/`, Playwright E2E + live Go integration verified).
+   - `ark-os-image/`: Talos v1.9.5 Imager profiles, MachineConfigs (`cni: none`, `<100KB` inline), Sylva Stage 0–3 DAG, `state-template/`, and Go + `everystate conform` verification (`BootstrapDAG.tla`).
+   - `ark-migrator/`: Rust Cargo workspace (chunked CBT/sparse NBD streamer, VMware/OpenStack/Proxmox providers, `virt-v2v` identity preserver, CLI/Axum API, `Dockerfile`, `deploy/k8s/`).
+   - `ark-plugins/`: Official plugins (`ext-dns-dhcp`, `faas-kata`, `ai-jev-mcp`), Go binaries, Helm charts, JSON Schema validator + cross-repo load verified against `ark-control-plane`.
+   - **Deployment Runbook:** See [../README.md](../README.md) for full container build, Talos ISO build, `talosctl bootstrap`, and Stage 0–3 cluster bring-up commands.
+3. **Remaining Post-Cluster / Phase 5 Backlog (`[TODO / Post-MVP]`):**
+   - Bare-metal / KVM lab Talos ISO boot & cluster bring-up (`ark-os-image` + `kubectl` verification).
    - `TODO-UX 1`: Transactional Draft Cart (`TRANSACTION_MODE_STAGED`).
    - `TODO-UX 2`: Spatial Patch-Bay Canvas (`@xyflow/react`) & live `ovn-trace` debugger (using Phase 1 `relations` + Stitch `02` reference).
    - `TODO-UX 3`: Visual Time-Machine Scrubbing Slider (`GetRevisionSnapshot`) & cherry-pick restore.
-   - `TODO-UX 4`: `Jev` Ghost Blueprint Compiler (`Cmd+K` AI intent staging).
+   - `TODO-UX 4`: `Jev` Ghost Blueprint Compiler (`Cmd+K` AI intent staging backed by `ai-jev-mcp`).
