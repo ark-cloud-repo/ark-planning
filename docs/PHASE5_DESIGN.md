@@ -6,7 +6,7 @@
   - [CherryPickRestore.tla](../specs/tla/CherryPickRestore.tla) · [CherryPickRestore.cfg](../specs/tla/CherryPickRestore.cfg)
 - **검증된 `everystate conform` 예제 트레이스 상대 경로:**
   - [staged_example.ndjson](../specs/tla/traces/staged_example.ndjson) (`31` observations)
-  - [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`11` observations)
+  - [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`13` observations)
 - **대상 레포지토리:** `ark-planning`, `ark-proto`, `ark-control-plane`, `ark-plugins` (`ai-jev-mcp`), `ark-web-console`
 - **설계 원칙:** Contract-First (`buf breaking` 통과 + 기존 `ark-control-plane` `main` 인터페이스 100% 보존), Zero-DB Invisible Bare GitOps (`state.git`), Git 원하는 상태(Desired)와 클러스터 실행 상태(Live) 분리, ConnectRPC Server Streaming 전용 (클라이언트 인터벌 폴링 금지), Zero-Green Electric Violet (`DESIGN.md`), `pstack` `no-comments` 규칙, `everystate@0.4.6` 선행 모델 검증 및 런타임 RPC `conform` 트레이스 정합성 보장.
 
@@ -505,6 +505,14 @@ sequenceDiagram
     end
 ```
 
+#### D. `RollbackConflict` 수동 해소 운영 절차 (`StagedTransaction.tla` 연계)
+`CompleteBatchRollback` 수행 시 `gitengine.Lease` 내부에서 대상 리소스 중 하나라도 후속 커밋으로 분기(`resourceLastRev[r] != txCommitRev[t]`)된 경우, 컨트롤 플레인은 후속 변경 덮어쓰기를 차단하기 위해 배치를 `"RollbackConflict"` 상태로 격리하고 보유 중인 대상·IP 락을 유지한다. 운영자는 다음 4단계로 충돌을 수동 종결한다.
+
+1. **분기 리비전 및 대상 식별:** 감사 이력에서 실패 배치 커밋(`txCommitRev`)과 각 대상 리소스의 최신 `HEAD` 리비전(`resourceLastRev`) 차이를 조회해 후속 커밋이 반영된 리소스와 미수렴 실패 리소스를 구분한다.
+2. **후속 스펙(`desiredIP`) 대 실제 런타임 IP(`liveIP`) 대조:** `state.git` 최신 `HEAD` 매니페스트의 원하는 주소(`desiredIP`)와 클러스터의 실제 `Pod`/`VirtualMachineInstance` 네트워크 인터페이스(`status.podIPs`, `status.interfaces`) 점유 주소 및 종료 상태를 대조한다.
+3. **데이터플레인 수렴 조치:** 실패 배치에서 생성·변경 중이던 잔여 파드/VMI가 여전히 구 스펙이나 폐기 예정 신규 IP를 붙잡고 있으면 해당 워크로드 종료·재조정을 완료하여 런타임 `liveIP`가 최신 `HEAD`의 `desiredIP`와 정확히 일치하도록 만든다.
+4. **미사용 IP 락 반환 및 수동 종결:** 어떤 실행·종료 중 워크로드(`liveIP`)도 사용하지 않고 최신 `HEAD` 매니페스트(`desiredIP`)에도 속하지 않는 미사용 예약 IP(`txClaimedIPs` 및 은퇴한 `prevIP`)만 선별 반환한 뒤 배치를 종결 처리한다. 향후 이 수동·관리자 종결 API(`ResolveRollbackConflict`)를 코드로 구현할 때는 반드시 [StagedTransaction.tla](../specs/tla/StagedTransaction.tla)에 해당 전이를 먼저 추가하고 `NoDuplicateLiveIP`·`LockReleasedOnTerminalState`를 `everystate`로 재검증해야 한다.
+
 ---
 
 ### 4.2 P5-3: Spatial Patch-Bay Canvas (`@xyflow/react`), `WatchTopology` 격리 및 `ovn-trace`
@@ -529,7 +537,9 @@ sequenceDiagram
 
 - `TimeMachineService`는 `SimulateCherryPickRestore`, `ExecuteCherryPickRestore`를 제공하고 `GetRevisionSnapshot`은 기존 `ActivityService`(6개 RPC 유지)를 그대로 사용한다.
 - `ExecuteCherryPickRestore`는 `expected_head_revision_id`가 비어 있으면 즉시 `INVALID_ARGUMENT`(`MISSING_EXPECTED_HEAD`)로 거부한다.
-- 커밋 시 `status = ACTIVITY_STATUS_RECONCILING` 트레일러를 기록하고 실행 중 리소스의 IP 변경 시 구 IP와 복원 대상 IP를 **Dual-Hold**로 유지하며, `BatchWatchdog`이 실제 런타임 전환을 확인한 뒤에만 구 IP를 반납한다.
+- **Git 원하는 상태(Desired)와 런타임 실행 상태(Live) 분리 ([CherryPickRestore.tla](../specs/tla/CherryPickRestore.tla) 동기화):**
+  1. **전진 복원(`CommitCherryPickUnderLease` -> `ObserveCherryPickCutover`):** `gitengine.Lease` 내부에서 `HEAD == expected_head_revision_id`를 검증한 뒤 단일 리소스 경로만 갱신한 전진 커밋(`status = ACTIVITY_STATUS_RECONCILING`)을 기록한다. 이 커밋은 Git 원하는 상태(`desiredPresent`, `desiredIP`, `desiredSpec`)만 바꾸며, 런타임 `liveIP`/`liveSpec`은 변경하지 않고 구 IP(`cpPrevIP`)와 복원 목표 IP(`cpDesiredIP`) 두 락을 모두 유지(**Dual-Hold**)한 채 `BatchWatchdog` 모니터링(`Reconciling`)으로 진입한다. 이후 별도 런타임 관측 전이(`ObserveCherryPickCutover`)가 실제 Pod/VMI의 NIC 전환·기동을 확인한 시점에만 은퇴한 `cpPrevIP` 락을 해제하고 `Completed`로 종결한다.
+  2. **복원 실패 롤백(`CherryPickWatchdogRevert` -> `RollingBackRuntime` -> `ObserveRollbackCutoverOrStop`):** 리컨실 도중 후보 Pod/VMI가 이미 신규 IP(`cpDesiredIP`)를 런타임에 부착(`ObserveCandidatePodAttachedNewIP`)한 뒤 치명적 실패가 발생할 수 있으므로, 롤백 Git 커밋(`CherryPickWatchdogRevert`)은 Git 원하는 상태(`desiredPresent`, `desiredIP`, `desiredSpec`)만 직전 상태로 되돌리고 **신규 IP 락(`cpClaimedNewIP`)을 해제하지 않은 채 `RollingBackRuntime`으로 진입**한다. 별도 런타임 관측 전이(`ObserveRollbackCutoverOrStop`)를 통해 후보 Pod/VMI 종료 및 신규 IP의 데이터플레인 완전 소멸이 확인된 뒤에야 비로소 신규 IP 락을 반환하고 `RolledBack`으로 종결한다(`NoDoubleIPAllocation`).
 
 ---
 
@@ -566,7 +576,7 @@ bunx everystate@0.4.6 conform -config CherryPickRestore.cfg -trace traces/cherry
 | 스펙 파일 | 설정 및 예제 트레이스 | 모델 상수 | 검증 불변식 | 생성 상태 수 | 고유 상태 수 (Distinct) | 탐색 깊이 (Depth) | 결과 |
 | :--- | :--- | :--- | :--- | ---: | ---: | ---: | :---: |
 | [StagedTransaction.tla](../specs/tla/StagedTransaction.tla) | [StagedTransaction.cfg](../specs/tla/StagedTransaction.cfg) · [staged_example.ndjson](../specs/tla/traces/staged_example.ndjson) (`31` obs) | `TxIDs={tx1,tx2}`, `Resources={r1,r2}`, `IPs={ip1,ip2}`, `MaxSpec=2` (`Specs={1,2}`), `MaxRevs=4` | `TypeOK`, `GhostNeverAutoCommits`, `GhostRequiresDryRunAndConfirm`, `GhostEditInvalidatesDryRun`, `GhostConsumedOnlyOnCommit`, `NoDuplicateLiveIP`, `GitLeaseExclusiveWriter`, `NoLockLeakOnAbort`, `ExpectedHeadEnforced`, `HistoricalSnapshotsImmutable`, `UpdateNeverDeletesRunningVM`, `BatchRollbackAtomicity`, `LockReleasedOnTerminalState` | `4,961,493` | `1,147,340` | `31` | `exit 0` (`19s`, `conform` `exit 0`) |
-| [CherryPickRestore.tla](../specs/tla/CherryPickRestore.tla) | [CherryPickRestore.cfg](../specs/tla/CherryPickRestore.cfg) · [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`11` obs) | `Resources={r1,r2}`, `IPs={ip1,ip2}`, `Specs={1,2}`, `MaxRevs=5` | `TypeOK`, `UnrelatedRunningVMUntouched`, `NoDoubleIPAllocation`, `StaleSnapshotConflictRejected`, `HistoricalSnapshotsImmutable`, `LockReleasedOnTerminalState` | `360,506` | `184,065` | `12` | `exit 0` (`01s`, `conform` `exit 0`) |
+| [CherryPickRestore.tla](../specs/tla/CherryPickRestore.tla) | [CherryPickRestore.cfg](../specs/tla/CherryPickRestore.cfg) · [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`13` obs) | `Resources={r1,r2}`, `IPs={ip1,ip2}`, `Specs={1,2}`, `MaxRevs=5` | `TypeOK`, `UnrelatedRunningVMUntouched`, `NoDoubleIPAllocation`, `StaleSnapshotConflictRejected`, `HistoricalSnapshotsImmutable`, `LockReleasedOnTerminalState` | `363,290` | `185,537` | `12` | `exit 0` (`00s`, `conform` `exit 0`) |
 
 ### 5.3 핵심 불변식 의도적 결함 주입(Negative Mutation) 반례 검증 결과
 임시 격리 사본(검증 직후 삭제 완료)에 핵심 블로커 결함을 주입했을 때 `everystate@0.4.6`이 모두 `EXIT_CODE=12` 반례로 즉시 검출함을 확인했다.
@@ -579,12 +589,14 @@ bunx everystate@0.4.6 conform -config CherryPickRestore.cfg -trace traces/cherry
    - `EXIT_CODE=12` — `Error: Invariant GhostEditInvalidatesDryRun is violated` (`592` generated / `317` distinct / depth `4`).
 4. **`Update` 롤백이 직전 스펙(`prevSpec[t][r]`) 대신 실패한 신규 스펙(`committedSpec[r]`)을 기록하도록 변조 (`review-ark-planning-1-r2` Finding 2):**
    - `EXIT_CODE=12` — `Error: Invariant BatchRollbackAtomicity is violated` (`1,523,923` generated / `362,894` distinct / depth `15`).
+5. **Cherry-Pick 롤백 Git 커밋(`CherryPickWatchdogRevert`)에서 런타임 신규 IP 소멸 관측 전에 신규 IP(`cpClaimedNewIP`)를 조기 해제하도록 변조 (`review-ark-planning-2-r1` Finding 1 필수 검증):**
+   - `EXIT_CODE=12` — `Error: Invariant NoDoubleIPAllocation is violated` (`248,198` generated / `143,481` distinct / depth `10`).
 
 ---
 
 ## 6. `everystate conform` JSONL 트레이스 이벤트 스키마 및 예제 시나리오
 
-검증된 체크인 트레이스는 상대 경로 [staged_example.ndjson](../specs/tla/traces/staged_example.ndjson) (`31`개 관측치) 및 [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`11`개 관측치)에 수록되어 있다.
+검증된 체크인 트레이스는 상대 경로 [staged_example.ndjson](../specs/tla/traces/staged_example.ndjson) (`31`개 관측치) 및 [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) (`13`개 관측치)에 수록되어 있다.
 
 - [staged_example.ndjson](../specs/tla/traces/staged_example.ndjson) 전체 검증 시퀀스 (`31` observations):
   1. 초기 상태(`treeRev = 0`) -> `tx1` 즉시 `Create r1(ip1, spec=1)` 커밋(`desiredIP[r1] = "ip1"`, `liveIP[r1] = "None"`, `Provisioning`) -> `ObserveNicCutoverOrStop(tx1, r1)`로 런타임 IP 부착(`liveIP[r1] = "ip1"`, `Running`) -> `BatchReconcileSucceeds(tx1)`.
@@ -593,8 +605,8 @@ bunx everystate@0.4.6 conform -config CherryPickRestore.cfg -trace traces/cherry
   4. `RevalidateGhostDraft(tx2)`(`ValidateTransaction(ghost_draft_id="gd1")`)로 새 스펙 다이제스트(`ghostBoundReqSpec[r2] = 2`)·`head = 1` 재검증 -> `ConfirmGhostAndBeginCommit(tx2)` 승인(`ghostStatus = "InFlight"`) -> `ip1`·`ip2` 락 및 `Lease` 획득 -> 일시적 커밋 실패 `AbortGitCommitFailure(tx2)` 발생 시 `ip2` 해제 및 `ghostStatus = "Issued"` 복원.
   5. 동일 `"gd1"`으로 재승인·재시도 -> `CommitBatchUnderLease(tx2)` 성공(`treeRev = 2`, `resourceLastRev = {r1:2, r2:2}`, `ghostStatus = "Consumed"`, `desiredIP = {r1:"None", r2:"ip2"}`, `liveIP = {r1:"ip1", r2:"None"}`) -> 커밋 직후 크래시 `PostCommitCrashBeforeWatchdog` 및 `PostCommitCrashRecover` 복구.
   6. **`Degraded` -> 일부 관측 -> 치명적 롤백 -> `RollingBackRuntime` -> `Reverted`:** 일시 장애 `BatchTransientDegraded(tx2)`(`Degraded`) -> `ObserveNicCutoverOrStop(tx2, r1)`으로 `r1` 종료 관측(`Deleted`, `liveIP[r1] = "None"`이나 **롤백 대비 `ipLock[ip1] = r1` 계속 유지**, `r2`는 부착 미관측) -> 치명적 실패 악화 `BatchFatalFailureTriggersRevert(tx2)`(`Restoring`) -> `CompleteBatchRollback(tx2)`(`resourceLastRev == 2` 검증 후 `treeRev = 3` 전진 복원 커밋, **`r2` 미관측 상태에서도 `txClaimedIPs = {ip2}` 잠금 유지하며 `RollingBackRuntime` 진입**) -> `ObserveNicCutoverOrStop(tx2, r2)`에서 `r2` 정지 확인 후 비로소 `ip2` 해제 -> `ObserveNicCutoverOrStop(tx2, r1)`에서 `r1` 재기동(`Running`, `liveIP[r1] = "ip1"`) 확인 후 `"Reverted"` 종결.
-- [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) 전체 검증 시퀀스 (`11` observations):
-  - `r1(ip1)` 생성 -> 삭제 -> `r1(ip2)` 재생성 -> `rev = 1` 스냅샷 스크러빙·시뮬레이션 -> Dual-Hold(`ip1` + `ip2`) 및 `Lease` 내부 `expected_head` 검증 커밋 -> 커밋 직후 크래시 및 `PostCommitCrashRecover` 복구 -> 런타임 전환 완료 후 구 `ip2` 해제.
+- [cherrypick_example.ndjson](../specs/tla/traces/cherrypick_example.ndjson) 전체 검증 시퀀스 (`13` observations):
+  - `r1(ip1, spec=1)` 생성 -> 삭제 -> `r1(ip2, spec=2)` 재생성 -> `rev = 1` 스냅샷 스크러빙·시뮬레이션 -> Dual-Hold(`ip1` + `ip2`) 및 `Lease` 내부 `expected_head` 검증 복원 커밋(`CommitCherryPickUnderLease`: `desiredIP[r1] = "ip1"` 갱신, **`liveIP[r1] = "ip2"` 유지**) -> 커밋 직후 크래시 및 `PostCommitCrashRecover` 복구(`Reconciling`) -> 후보 Pod/VMI 신규 `ip1` 부착 관측(`ObserveCandidatePodAttachedNewIP`: `liveIP[r1] = "ip1"`) -> 치명적 실패로 인한 롤백 Git 커밋(`CherryPickWatchdogRevert`: `desiredIP[r1] = "ip2"` 원복, **`liveIP[r1] = "ip1"` 및 `ipLock[ip1] = r1` 유지한 채 `RollingBackRuntime` 진입**) -> 지연된 런타임 전환·신규 `ip1` 소멸 관측(`ObserveRollbackCutoverOrStop`: `liveIP[r1] = "ip2"` 복귀 후 비로소 `ip1` 해제 및 `RolledBack` 종결).
 
 ### 6.1 Go 런타임 RPC 트레이스 매핑 규칙 (`ark-control-plane/pkg/trace/recorder.go`)
 - 별도 테스트 전용 모의 상태기가 아니라 실제 `TransactionService`, `IntentService`, `NetworkDiagnosticsService`, `PatchBayService`, `TimeMachineService` 핸들러와 `BatchWatchdog`·`RecoverPendingBatches` 실행 경로에서 직접 JSONL 관측치를 방출하여 `everystate@0.4.6 conform`으로 검증한다.
