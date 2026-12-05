@@ -42,10 +42,8 @@ jobs:
             everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
             everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
           fi
-          if [ -f CherryPickRestore.tla ]; then
-            everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
-            everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
-          fi
+          everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
+          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
