@@ -38,10 +38,8 @@ jobs:
           everystate -workers auto -config NodeUpgrade.cfg NodeUpgrade.tla
           everystate -workers auto -config NodeUpgradeMulti.cfg NodeUpgrade.tla
           everystate -workers auto -config BootstrapDAG.cfg BootstrapDAG.tla
-          if [ -f StagedTransaction.tla ]; then
-            everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
-            everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
-          fi
+          everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
+          everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
           everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
           everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
 
