@@ -1,6 +1,8 @@
 name: Formal Verification & Release
 
 on:
+  pull_request:
+    branches: [main, "feat/**"]
   push:
     branches: [main]
     tags: ["v*"]
@@ -29,13 +31,19 @@ jobs:
       - name: Install everystate
         run: npm install -g everystate@0.4.6
 
-      - name: Run exhaustive TLA+ model checking
+      - name: Run exhaustive TLA+ model checking and trace conformance
         working-directory: specs/tla
         run: |
-          everystate -config GitOpsWatchdog.cfg GitOpsWatchdog.tla
-          everystate -config NodeUpgrade.cfg NodeUpgrade.tla
-          everystate -config NodeUpgradeMulti.cfg NodeUpgrade.tla
-          everystate -config BootstrapDAG.cfg BootstrapDAG.tla
+          everystate -workers auto -config GitOpsWatchdog.cfg GitOpsWatchdog.tla
+          everystate -workers auto -config NodeUpgrade.cfg NodeUpgrade.tla
+          everystate -workers auto -config NodeUpgradeMulti.cfg NodeUpgrade.tla
+          everystate -workers auto -config BootstrapDAG.cfg BootstrapDAG.tla
+          if [ -f StagedTransaction.tla ]; then
+            everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
+            everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
+          fi
+          everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
+          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
