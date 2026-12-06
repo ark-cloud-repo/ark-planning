@@ -40,8 +40,10 @@ jobs:
           everystate -workers auto -config BootstrapDAG.cfg BootstrapDAG.tla
           everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
+          everystate conform -config StagedTransaction.cfg -trace traces/staged_deferred_release_example.ndjson StagedTransaction.tla
           everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
           everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_deferred_release_example.ndjson CherryPickRestore.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
