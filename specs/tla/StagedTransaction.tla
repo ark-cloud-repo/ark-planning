@@ -80,7 +80,7 @@ EmptySnap == [r \in Resources |-> [present |-> FALSE, ip |-> "None", spec |-> 0]
 BasePlanChoices ==
     ({<<"Create", ip>> : ip \in IPs})
     \cup ({<<"Update", ip>> : ip \in IPs})
-    \cup {<<"Delete", "None">> }
+    \cup {<<"Delete", "None">>}
 
 UpdateDefaultSpec == IF MaxSpec >= 2 THEN 2 ELSE 1
 
