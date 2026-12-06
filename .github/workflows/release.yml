@@ -49,7 +49,14 @@ jobs:
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_post_settle_restart_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_rollback_restart_example.ndjson StagedTransaction.tla
           everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
+          everystate -workers auto -config CherryPickRestoreOverlap3IP.cfg CherryPickRestore.tla
           everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_deferred_release_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_overlap_commit_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_reg_inversion_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_post_settle_restart_example.ndjson CherryPickRestore.tla
+          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_rollback_restart_example.ndjson CherryPickRestore.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
