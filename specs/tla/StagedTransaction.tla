@@ -86,7 +86,7 @@ UpdateDefaultSpec == IF MaxSpec >= 2 THEN 2 ELSE 1
 
 SingleResChoices ==
     ({<<"Create", ip, 1>> : ip \in IPs})
-    \cup ({<<"Update", ip, UpdateDefaultSpec>> : ip \in IPs})
+    \cup ({<<"Update", ip, sp>> : ip \in IPs, sp \in Specs})
     \cup {<<"Delete", "None", 0>>}
 
 UserCandidatePlans ==
@@ -137,7 +137,7 @@ ResourceLockedByOtherTx(r, excludeTx) ==
         /\ r \in txTargets[other]
         /\ (\/ (txPhase[other] = "Locking" /\ r \notin txLockCursor[other])
             \/ txPhase[other] \in {"DryRun", "LeaseHeld", "CrashedUnwatched", "Restoring", "RollingBackRuntime", "RollbackConflict"}
-            \/ (txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"} /\ txOpKind[other][r] # "Update"))
+            \/ (txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"} /\ txOpKind[other][r] = "Delete"))
 
 NonSupersededActiveHoldOnRes(excludeSet, r, ip) ==
     \E u \in TxIDs \ excludeSet :
@@ -263,9 +263,10 @@ ValidOpPlan(targets, opMap, ipMap, specMap) ==
                     /\ specMap[r] \in Specs
                     /\ (ipMap[r] # desiredIP[r] \/ specMap[r] # committedSpec[r]))
              /\ (opMap[r] = "Delete" =>
-                    /\ clusterState[r] = "Running"
-                    /\ liveIP[r] \in IPs
-                    /\ desiredIP[r] = liveIP[r]
+                    /\ desiredIP[r] \in IPs
+                    /\ committedSpec[r] \in Specs
+                    /\ clusterState[r] \in {"Running", "Provisioning", "Degraded"}
+                    /\ liveIP[r] \in IPs \cup {"None"}
                     /\ ipMap[r] = "None"
                     /\ specMap[r] = 0)
         ELSE /\ opMap[r] = "None"
@@ -425,11 +426,18 @@ DryRunCheckPassesNow(t) ==
                 /\ ~ResourceHasUnsettledTx(r)
                 /\ ipLock[txReqIP[t][r]] = "Free")
         /\ (txOpKind[t][r] = "Update" =>
+                /\ ~\E other \in TxIDs \ {t} :
+                    /\ r \in txTargets[other]
+                    /\ txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"}
+                    /\ txOpKind[other][r] # "Update"
                 /\ ipLock[desiredIP[r]] = r
                 /\ ipLock[txReqIP[t][r]] \in {"Free", r})
         /\ (txOpKind[t][r] = "Delete" =>
-                /\ ~ResourceHasUnsettledTx(r)
-                /\ ipLock[liveIP[r]] = r)
+                /\ desiredIP[r] \in IPs
+                /\ committedSpec[r] \in Specs
+                /\ clusterState[r] \in {"Running", "Provisioning", "Degraded"}
+                /\ ipLock[desiredIP[r]] = r
+                /\ (liveIP[r] \in IPs => ipLock[liveIP[r]] = r))
 
 ValidateGhostBlueprint(t) ==
     /\ NoCrashPending
@@ -653,6 +661,10 @@ CanAcquireResourceOp(t, r) ==
                 /\ ipLock[txReqIP[t][r]] = "Free"
                 /\ txReqSpec[t][r] \in Specs
          [] txOpKind[t][r] = "Update" ->
+                /\ ~\E other \in TxIDs \ {t} :
+                    /\ r \in txTargets[other]
+                    /\ txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"}
+                    /\ txOpKind[other][r] # "Update"
                 /\ clusterState[r] = "Running"
                 /\ liveIP[r] \in IPs
                 /\ desiredIP[r] \in IPs
@@ -661,11 +673,11 @@ CanAcquireResourceOp(t, r) ==
                 /\ txReqSpec[t][r] \in Specs
                 /\ (txReqIP[t][r] # desiredIP[r] \/ txReqSpec[t][r] # committedSpec[r])
          [] txOpKind[t][r] = "Delete" ->
-                /\ ~ResourceHasUnsettledTx(r)
-                /\ clusterState[r] = "Running"
-                /\ liveIP[r] \in IPs
-                /\ desiredIP[r] = liveIP[r]
-                /\ ipLock[liveIP[r]] = r
+                /\ desiredIP[r] \in IPs
+                /\ committedSpec[r] \in Specs
+                /\ clusterState[r] \in {"Running", "Provisioning", "Degraded"}
+                /\ ipLock[desiredIP[r]] = r
+                /\ (liveIP[r] \in IPs => ipLock[liveIP[r]] = r)
                 /\ txReqSpec[t][r] = 0
          [] OTHER -> FALSE
 
@@ -835,7 +847,7 @@ CommitBatchUnderLease(t) ==
        /\ clusterState' = [r \in Resources |->
             IF r \in txTargets[t]
             THEN CASE txOpKind[t][r] = "Create" -> "Provisioning"
-                   [] txOpKind[t][r] = "Delete" -> "Deleting"
+                   [] txOpKind[t][r] = "Delete" -> IF liveIP[r] = "None" THEN "Deleted" ELSE "Deleting"
                    [] OTHER -> IF liveIP[r] = "None" THEN "Provisioning" ELSE "Running"
             ELSE clusterState[r]]
        /\ snapState' = [snapState EXCEPT ![nextRev] = nextSnap]
@@ -868,7 +880,7 @@ AttemptCompetingIPClaimDuringHandoff(t, otherRes, ip) ==
     /\ clusterState[otherRes] \in {"Absent", "Deleted"}
     /\ ~ResourceHasUnsettledTx(otherRes)
     /\ ip \in IPs
-    /\ \E r \in txTargets[t] : ip = desiredIP[r] \/ ip = prevIP[t][r]
+    /\ \E r \in txTargets[t] : ip = txReqIP[t][r] \/ ip = desiredIP[r] \/ ip = prevIP[t][r]
     /\ handoffCompetingClaimChecked' = TRUE
     /\ ipLock' = IF ipLock[ip] = "Free" THEN [ipLock EXCEPT ![ip] = otherRes] ELSE ipLock
     /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, overlapHoldRes, overlapHoldIP, deferredReleaseIP, overlapProbeUsed>>
@@ -1111,26 +1123,36 @@ ObserveNicCutoverOrStop(t, r) ==
             THEN IF txOpKind[t][r] = "Create" THEN "Deleted" ELSE "Running"
             ELSE IF txOpKind[t][r] = "Delete" THEN "Deleted" ELSE "Running"
            nextLive == desiredIP[r]
+           updatedClusterMap == [clusterState EXCEPT ![r] = nextCluster]
+           updatedLiveMap == [liveIP EXCEPT ![r] = nextLive]
+           convergedRollbackTargets ==
+            IF txPhase[t] = "RollingBackRuntime"
+            THEN {x \in txTargets[t] :
+                    /\ updatedLiveMap[x] = desiredIP[x]
+                    /\ updatedClusterMap[x] = (IF txOpKind[t][x] = "Create" THEN "Deleted" ELSE "Running")}
+            ELSE {}
            retiredOnRollback ==
             IF txPhase[t] = "RollingBackRuntime"
             THEN {ip \in IPs :
-                    /\ ipLock[ip] = r
-                    /\ ip # desiredIP[r]
-                    /\ ip # nextLive
-                    /\ ~NonSupersededActiveHoldOnRes({t}, r, ip)}
+                    \E x \in convergedRollbackTargets :
+                        /\ ipLock[ip] = x
+                        /\ ip # desiredIP[x]
+                        /\ ip # updatedLiveMap[x]
+                        /\ ~NonSupersededActiveHoldOnRes({t}, x, ip)}
             ELSE {}
            heldByOverlap == retiredOnRollback \cap {overlapHoldIP}
            freedIPs == retiredOnRollback \ {overlapHoldIP}
            transferredToPreCommit(u) ==
             IF txPhase[t] = "RollingBackRuntime"
             THEN {ip \in IPs :
-                    /\ ipLock[ip] = r
-                    /\ ip # desiredIP[r]
-                    /\ ip # nextLive
-                    /\ ip # overlapHoldIP
-                    /\ ((txPhase[u] = "Locking" /\ r \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
-                    /\ r \in txTargets[u]
-                    /\ txReqIP[u][r] = ip}
+                    \E x \in convergedRollbackTargets :
+                        /\ ipLock[ip] = x
+                        /\ ip # desiredIP[x]
+                        /\ ip # updatedLiveMap[x]
+                        /\ ip # overlapHoldIP
+                        /\ ((txPhase[u] = "Locking" /\ x \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
+                        /\ x \in txTargets[u]
+                        /\ txReqIP[u][x] = ip}
             ELSE {}
            allTransferred == UNION {transferredToPreCommit(u) : u \in TxIDs \ {t}}
            observedClaimedOnRollback ==
@@ -1138,13 +1160,9 @@ ObserveNicCutoverOrStop(t, r) ==
             THEN {txReqIP[t][r]}
             ELSE {}
            remainingClaimed == txClaimedIPs[t] \ (observedClaimedOnRollback \cup retiredOnRollback \cup allTransferred)
-           updatedClusterMap == [clusterState EXCEPT ![r] = nextCluster]
-           updatedLiveMap == [liveIP EXCEPT ![r] = nextLive]
            allRolledBackDone ==
             /\ remainingClaimed = {}
-            /\ \A x \in txTargets[t] :
-                /\ updatedLiveMap[x] = desiredIP[x]
-                /\ updatedClusterMap[x] = (IF txOpKind[t][x] = "Create" THEN "Deleted" ELSE "Running")
+            /\ convergedRollbackTargets = txTargets[t]
        IN
        /\ clusterState' = updatedClusterMap
        /\ liveIP' = updatedLiveMap
@@ -1618,10 +1636,9 @@ UpdateNeverDeletesRunningVM ==
     \A t \in TxIDs, r \in Resources :
         (r \in txTargets[t] /\ txOpKind[t][r] = "Update" /\
          (\/ (txPhase[t] = "Locking" /\ r \notin txLockCursor[t])
-          \/ txPhase[t] \in {"DryRun", "LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "RollingBackRuntime"}
-          \/ (txPhase[t] \in {"Monitoring", "Degraded", "Restoring", "RollbackConflict", "Reverted"} /\
-              ~\E other \in TxIDs \ {t} :
-                  r \in txTargets[other] /\ txOpKind[other][r] = "Delete" /\ txCommitRev[other] > txCommitRev[t]))) =>
+          \/ txPhase[t] \in {"DryRun", "LeaseHeld", "RollingBackRuntime"}
+          \/ (txPhase[t] \in {"CommittedUnwatched", "CrashedUnwatched", "Monitoring", "Degraded", "Restoring", "RollbackConflict", "Reverted"} /\
+              ~\E k \in (txCommitRev[t] + 1)..treeRev : snapState[k][r].present = FALSE))) =>
             clusterState[r] # "Deleted"
 
 BatchRollbackAtomicity ==

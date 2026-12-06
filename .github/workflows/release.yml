@@ -43,6 +43,7 @@ jobs:
           everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_deferred_release_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_partial_supersede_restart_example.ndjson StagedTransaction.tla
+          everystate conform -config StagedTransaction.cfg -trace traces/staged_update_delete_reg_inversion_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_out_of_order_3ip_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_reg_inversion_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_post_settle_restart_example.ndjson StagedTransaction.tla
