@@ -48,9 +48,10 @@ VARIABLES
     snapState,
     firstSnapState,
     snapRecorded,
-    crashUsed
+    crashUsed,
+    handoffCompetingClaimChecked
 
-vars == <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+vars == <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 Specs == 1..MaxSpec
 Origins == {"None", "UserImmediate", "UserStaged", "JevGhost"}
@@ -110,6 +111,12 @@ GhostCandidatePlans ==
 SnapShapes == [Resources -> [present : BOOLEAN, ip : IPs \cup {"None"}, spec : 0..MaxSpec]]
 
 CommittedInFlightPhases == {"CommittedUnwatched", "CrashedUnwatched", "Monitoring", "Degraded", "Restoring"}
+
+ResourceHasUnsettledTx(r) ==
+    \E t \in TxIDs :
+        /\ r \in txTargets[t]
+        /\ (\/ (txPhase[t] = "Locking" /\ r \notin txLockCursor[t])
+            \/ txPhase[t] \in {"DryRun", "LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Monitoring", "Degraded", "Restoring", "RollingBackRuntime", "RollbackConflict"})
 
 ResourceLockedByOtherTx(r, excludeTx) ==
     \E other \in TxIDs \ {excludeTx} :
@@ -179,6 +186,7 @@ Init ==
     /\ firstSnapState = [k \in 0..MaxRevs |-> EmptySnap]
     /\ snapRecorded = [k \in 0..MaxRevs |-> (k = 0)]
     /\ crashUsed = FALSE
+    /\ handoffCompetingClaimChecked = FALSE
 
 NoIntraBatchIPReuse(targets, opMap, ipMap) ==
     /\ \A r1, r2 \in targets :
@@ -259,7 +267,7 @@ StageUserCart(t, targets, opMap, ipMap, specMap) ==
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = specMap]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = {}]
     /\ txClaimedIPs' = [txClaimedIPs EXCEPT ![t] = {}]
-    /\ UNCHANGED <<ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 StartImmediateSingleOp(t, r, opKind, ip, sp) ==
     LET targets == {r}
@@ -294,7 +302,7 @@ StartImmediateSingleOp(t, r, opKind, ip, sp) ==
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = specMap]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = targets]
     /\ txClaimedIPs' = [txClaimedIPs EXCEPT ![t] = {}]
-    /\ UNCHANGED <<ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 CompileJevGhostIntent(t, targets, opMap, ipMap, specMap) ==
     /\ NoCrashPending
@@ -333,7 +341,7 @@ CompileJevGhostIntent(t, targets, opMap, ipMap, specMap) ==
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = specMap]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = {}]
     /\ txClaimedIPs' = [txClaimedIPs EXCEPT ![t] = {}]
-    /\ UNCHANGED <<ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 DryRunCheckPassesNow(t) ==
     /\ ValidOpPlan(txTargets[t], txOpKind[t], txReqIP[t], txReqSpec[t])
@@ -365,7 +373,7 @@ ValidateGhostBlueprint(t) ==
     /\ ghostBoundReqIP' = txReqIP[t]
     /\ ghostBoundReqSpec' = txReqSpec[t]
     /\ txExpectedHead' = [txExpectedHead EXCEPT ![t] = treeRev]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 RevalidateGhostDraft(t) ==
     /\ NoCrashPending
@@ -387,7 +395,7 @@ RevalidateGhostDraft(t) ==
     /\ ghostBoundReqIP' = txReqIP[t]
     /\ ghostBoundReqSpec' = txReqSpec[t]
     /\ txExpectedHead' = [txExpectedHead EXCEPT ![t] = treeRev]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 ValidateUserStagedCart(t) ==
     /\ NoCrashPending
@@ -398,7 +406,7 @@ ValidateUserStagedCart(t) ==
     /\ DryRunCheckPassesNow(t)
     /\ stagedValidated' = [stagedValidated EXCEPT ![t] = TRUE]
     /\ txExpectedHead' = [txExpectedHead EXCEPT ![t] = treeRev]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 EditDraftCart(t, targets, opMap, ipMap, specMap) ==
     /\ NoCrashPending
@@ -419,13 +427,13 @@ EditDraftCart(t, targets, opMap, ipMap, specMap) ==
     /\ ghostConfirmed' = [ghostConfirmed EXCEPT ![t] = FALSE]
     /\ stagedValidated' = [stagedValidated EXCEPT ![t] = FALSE]
     /\ txExpectedHead' = [txExpectedHead EXCEPT ![t] = -1]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 ExpireGhostDraft ==
     /\ NoCrashPending
     /\ ghostStatus = "Issued"
     /\ ghostStatus' = "Expired"
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 RejectDraftGhostCommitWithoutID(t) ==
     /\ NoCrashPending
@@ -434,7 +442,7 @@ RejectDraftGhostCommitWithoutID(t) ==
     /\ ghostRejectObserved = FALSE
     /\ ghostRejectObserved' = TRUE
     /\ ghostConfirmed' = [ghostConfirmed EXCEPT ![t] = FALSE]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 AttemptInvalidGhostCommit(t, violation) ==
     /\ NoCrashPending
@@ -449,7 +457,7 @@ AttemptInvalidGhostCommit(t, violation) ==
          [] violation = "ReplayOrInFlight" -> ghostStatus \in {"InFlight", "Consumed"}
          [] OTHER -> FALSE
     /\ txPhase' = [txPhase EXCEPT ![t] = "RejectedGhostPolicy"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 RetryIssuedGhostDraft(t) ==
     /\ NoCrashPending
@@ -480,7 +488,7 @@ RetryIssuedGhostDraft(t) ==
     /\ txPhase' = [txPhase EXCEPT ![t] = "Locking"]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = ghostBoundTargets]
     /\ txClaimedIPs' = [txClaimedIPs EXCEPT ![t] = {}]
-    /\ UNCHANGED <<ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 ConfirmGhostAndBeginCommit(t) ==
     /\ NoCrashPending
@@ -506,7 +514,7 @@ ConfirmGhostAndBeginCommit(t) ==
     /\ ghostStatus' = "InFlight"
     /\ txPhase' = [txPhase EXCEPT ![t] = "Locking"]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = txTargets[t]]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 SubmitValidatedStagedCart(t) ==
     /\ NoCrashPending
@@ -518,7 +526,7 @@ SubmitValidatedStagedCart(t) ==
     /\ txExpectedHead[t] >= 0
     /\ txPhase' = [txPhase EXCEPT ![t] = "Locking"]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = txTargets[t]]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 SubmitLegacyStagedCart(t) ==
     /\ NoCrashPending
@@ -531,7 +539,7 @@ SubmitLegacyStagedCart(t) ==
     /\ txExpectedHead' = [txExpectedHead EXCEPT ![t] = treeRev]
     /\ txPhase' = [txPhase EXCEPT ![t] = "Locking"]
     /\ txLockCursor' = [txLockCursor EXCEPT ![t] = txTargets[t]]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 DiscardDraft(t) ==
     /\ NoCrashPending
@@ -552,7 +560,7 @@ DiscardDraft(t) ==
     /\ txReqIP' = [txReqIP EXCEPT ![t] = EmptyIPMap]
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = EmptySpecMap]
     /\ txPhase' = [txPhase EXCEPT ![t] = "Aborted"]
-    /\ UNCHANGED <<autoCommit, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, txCommitRev, rollbackCommitRev, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, txCommitRev, rollbackCommitRev, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 CanAcquireResourceOp(t, r) ==
     /\ ~ResourceLockedByOtherTx(r, t)
@@ -592,7 +600,7 @@ AcquireNextOpLock(t, r) ==
     /\ LET remaining == txLockCursor[t] \ {r} IN
        /\ txLockCursor' = [txLockCursor EXCEPT ![t] = remaining]
        /\ txPhase' = [txPhase EXCEPT ![t] = IF remaining = {} THEN "DryRun" ELSE "Locking"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 AbortOnLockOrPreFlightConflict(t, r) ==
     /\ NoCrashPending
@@ -618,7 +626,7 @@ AbortOnLockOrPreFlightConflict(t, r) ==
     /\ txReqIP' = [txReqIP EXCEPT ![t] = EmptyIPMap]
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = EmptySpecMap]
     /\ txPhase' = [txPhase EXCEPT ![t] = "Aborted"]
-    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 FailStage2DryRun(t) ==
     /\ NoCrashPending
@@ -641,7 +649,7 @@ FailStage2DryRun(t) ==
     /\ txReqIP' = [txReqIP EXCEPT ![t] = EmptyIPMap]
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = EmptySpecMap]
     /\ txPhase' = [txPhase EXCEPT ![t] = "Aborted"]
-    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 AcquireGitLease(t) ==
     /\ NoCrashPending
@@ -649,7 +657,7 @@ AcquireGitLease(t) ==
     /\ gitLease = "Free"
     /\ gitLease' = t
     /\ txPhase' = [txPhase EXCEPT ![t] = "LeaseHeld"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 RejectStaleHeadUnderLease(t) ==
     /\ NoCrashPending
@@ -675,7 +683,7 @@ RejectStaleHeadUnderLease(t) ==
     /\ txReqIP' = [txReqIP EXCEPT ![t] = EmptyIPMap]
     /\ txReqSpec' = [txReqSpec EXCEPT ![t] = EmptySpecMap]
     /\ txPhase' = [txPhase EXCEPT ![t] = "RejectedStaleHead"]
-    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 AbortGitCommitFailure(t) ==
     /\ NoCrashPending
@@ -704,7 +712,7 @@ AbortGitCommitFailure(t) ==
             /\ txReqIP' = [txReqIP EXCEPT ![t] = EmptyIPMap]
             /\ txReqSpec' = [txReqSpec EXCEPT ![t] = EmptySpecMap]
             /\ txPhase' = [txPhase EXCEPT ![t] = "Aborted"]
-    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txCommitRev, rollbackCommitRev, txLockCursor, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 CommitBatchUnderLease(t) ==
     /\ NoCrashPending
@@ -753,12 +761,37 @@ CommitBatchUnderLease(t) ==
             IF ~snapRecorded[nextRev] THEN nextSnap ELSE firstSnapState[nextRev]]
        /\ snapRecorded' = [snapRecorded EXCEPT ![nextRev] = TRUE]
        /\ txPhase' = [txPhase EXCEPT ![t] = "CommittedUnwatched"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, ipLock, liveIP, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, ipLock, liveIP, crashUsed, handoffCompetingClaimChecked>>
+
+ObservePriorPodDeleteDuringHandoff(t, r) ==
+    /\ NoCrashPending
+    /\ txPhase[t] = "CommittedUnwatched"
+    /\ r \in txTargets[t]
+    /\ txOpKind[t][r] \in {"Update", "Delete"}
+    /\ liveIP[r] # "None"
+    /\ clusterState' = [clusterState EXCEPT ![r] =
+            IF txOpKind[t][r] = "Delete" THEN "Deleted" ELSE "Provisioning"]
+    /\ liveIP' = [liveIP EXCEPT ![r] = "None"]
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
+
+AttemptCompetingIPClaimDuringHandoff(t, otherRes, ip) ==
+    /\ NoCrashPending
+    /\ handoffCompetingClaimChecked = FALSE
+    /\ txPhase[t] = "CommittedUnwatched"
+    /\ otherRes \in Resources \ txTargets[t]
+    /\ clusterState[otherRes] \in {"Absent", "Deleted"}
+    /\ ~ResourceHasUnsettledTx(otherRes)
+    /\ ip \in IPs
+    /\ \E r \in txTargets[t] : ip = desiredIP[r] \/ ip = prevIP[t][r]
+    /\ handoffCompetingClaimChecked' = TRUE
+    /\ ipLock' = IF ipLock[ip] = "Free" THEN [ipLock EXCEPT ![ip] = otherRes] ELSE ipLock
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
 
 RegisterBatchWatchdog(t) ==
     /\ NoCrashPending
     /\ txPhase[t] = "CommittedUnwatched"
     /\ txPhase' = [txPhase EXCEPT ![t] = "Monitoring"]
+    /\ handoffCompetingClaimChecked' = FALSE
     /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
 
 PostCommitCrashBeforeWatchdog(t) ==
@@ -770,6 +803,7 @@ PostCommitCrashBeforeWatchdog(t) ==
            uncommittedClaimed == UNION {txClaimedIPs[o] : o \in {x \in TxIDs \ {t} : txPhase[x] \in {"Locking", "DryRun"}}}
        IN
        /\ crashUsed' = TRUE
+       /\ handoffCompetingClaimChecked' = FALSE
        /\ ipLock' = [ip \in IPs |-> IF ip \in uncommittedClaimed THEN "Free" ELSE ipLock[ip]]
        /\ txClaimedIPs' = [x \in TxIDs |-> IF x \in abortedSet THEN {} ELSE txClaimedIPs[x]]
        /\ txLockCursor' = [x \in TxIDs |-> IF x \in abortedSet THEN {} ELSE txLockCursor[x]]
@@ -802,7 +836,7 @@ PostCommitCrashRecover(t) ==
     /\ txPhase[t] = "CrashedUnwatched"
     /\ gitLease = "Free"
     /\ txPhase' = [txPhase EXCEPT ![t] = "Monitoring"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 TargetNeedsRuntimeObservation(t, r) ==
     /\ r \in txTargets[t]
@@ -845,7 +879,7 @@ ObserveNicCutoverOrStop(t, r) ==
        /\ txClaimedIPs' = [txClaimedIPs EXCEPT ![t] = remainingClaimed]
        /\ txPhase' = [txPhase EXCEPT ![t] =
             IF txPhase[t] = "RollingBackRuntime" /\ allRolledBackDone THEN "Reverted" ELSE txPhase[t]]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, gitLease, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, gitLease, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 BatchTransientDegraded(t) ==
     /\ NoCrashPending
@@ -861,7 +895,7 @@ BatchTransientDegraded(t) ==
              THEN clusterState[r]
              ELSE "Degraded"
         ELSE clusterState[r]]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 SupersedeDegradedTargetOutOfBand(t, r) ==
     /\ NoCrashPending
@@ -889,7 +923,7 @@ SupersedeDegradedTargetOutOfBand(t, r) ==
        /\ firstSnapState' = [firstSnapState EXCEPT ![nextRev] =
             IF ~snapRecorded[nextRev] THEN nextSnap ELSE firstSnapState[nextRev]]
        /\ snapRecorded' = [snapRecorded EXCEPT ![nextRev] = TRUE]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, prevSpec, prevIP>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txPhase, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, prevSpec, prevIP, handoffCompetingClaimChecked>>
 
 BatchReconcileSucceeds(t) ==
     /\ NoCrashPending
@@ -919,13 +953,13 @@ BatchReconcileSucceeds(t) ==
        /\ txMode' = [txMode EXCEPT ![t] = IF ghostDraftID[t] = "None" THEN "NONE" ELSE @]
        /\ txActor' = [txActor EXCEPT ![t] = IF ghostDraftID[t] = "None" THEN "None" ELSE @]
        /\ txTenant' = [txTenant EXCEPT ![t] = IF ghostDraftID[t] = "None" THEN "None" ELSE @]
-    /\ UNCHANGED <<autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txExpectedHead, txCommitRev, rollbackCommitRev, txLockCursor, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, txExpectedHead, txCommitRev, rollbackCommitRev, txLockCursor, gitLease, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 BatchFatalFailureTriggersRevert(t) ==
     /\ NoCrashPending
     /\ txPhase[t] \in {"Monitoring", "Degraded"}
     /\ txPhase' = [txPhase EXCEPT ![t] = "Restoring"]
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, rollbackCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, clusterState, liveIP, desiredIP, committedSpec, resourceLastRev, prevSpec, prevIP, treeRev, commitCount, snapState, firstSnapState, snapRecorded, crashUsed, handoffCompetingClaimChecked>>
 
 CompleteBatchRollback(t) ==
     /\ NoCrashPending
@@ -957,7 +991,9 @@ CompleteBatchRollback(t) ==
                                [] txOpKind[t][r] = "Delete" ->
                                     IF liveIP[r] = "None" THEN "Provisioning" ELSE "Running"
                                [] OTHER ->
-                                    IF clusterState[r] = "Degraded" THEN "Degraded" ELSE "Running"
+                                    IF clusterState[r] = "Degraded" THEN "Degraded"
+                                    ELSE IF liveIP[r] = "None" THEN "Provisioning"
+                                    ELSE "Running"
                         ELSE clusterState[r]]
                    allConverged ==
                         /\ txClaimedIPs[t] = {}
@@ -979,7 +1015,7 @@ CompleteBatchRollback(t) ==
                /\ txPhase' = [txPhase EXCEPT ![t] = IF allConverged THEN "Reverted" ELSE "RollingBackRuntime"]
        ELSE /\ txPhase' = [txPhase EXCEPT ![t] = "RollbackConflict"]
             /\ UNCHANGED <<treeRev, commitCount, rollbackCommitRev, resourceLastRev, desiredIP, committedSpec, clusterState, snapState, firstSnapState, snapRecorded>>
-    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, liveIP, prevSpec, prevIP, crashUsed>>
+    /\ UNCHANGED <<txOrigin, txMode, txActor, txTenant, autoCommit, txSourceGhostID, ghostDraftID, ghostConfirmed, ghostStatus, ghostOwnerActor, ghostBoundTenant, ghostDryRunPassed, ghostExpectedHead, ghostBoundTargets, ghostBoundOpKind, ghostBoundReqIP, ghostBoundReqSpec, ghostRejectObserved, stagedValidated, txExpectedHead, txCommitRev, txEdited, txTargets, txOpKind, txReqIP, txReqSpec, txLockCursor, txClaimedIPs, gitLease, ipLock, liveIP, prevSpec, prevIP, crashUsed, handoffCompetingClaimChecked>>
 
 TerminalStutter ==
     /\ gitLease = "Free"
@@ -998,9 +1034,12 @@ Next ==
         StartImmediateSingleOp(t, r, choice[1], choice[2], choice[3])
     \/ \E t \in TxIDs, v \in GhostViolations :
         AttemptInvalidGhostCommit(t, v)
+    \/ \E t \in TxIDs, otherRes \in Resources, ip \in IPs :
+        AttemptCompetingIPClaimDuringHandoff(t, otherRes, ip)
     \/ \E t \in TxIDs, r \in Resources :
         \/ AcquireNextOpLock(t, r)
         \/ AbortOnLockOrPreFlightConflict(t, r)
+        \/ ObservePriorPodDeleteDuringHandoff(t, r)
         \/ ObserveNicCutoverOrStop(t, r)
         \/ SupersedeDegradedTargetOutOfBand(t, r)
     \/ \E t \in TxIDs :
@@ -1076,6 +1115,7 @@ TypeOK ==
     /\ firstSnapState \in [0..MaxRevs -> SnapShapes]
     /\ snapRecorded \in [0..MaxRevs -> BOOLEAN]
     /\ crashUsed \in BOOLEAN
+    /\ handoffCompetingClaimChecked \in BOOLEAN
 
 GhostNeverAutoCommits ==
     \A t \in TxIDs :
@@ -1154,6 +1194,16 @@ NoDuplicateLiveIP ==
     /\ \A r1, r2 \in Resources :
         (r1 # r2 /\ liveIP[r1] # "None" /\ desiredIP[r2] # "None") =>
             liveIP[r1] # desiredIP[r2]
+    /\ \A r1, r2 \in Resources :
+        (r1 # r2 /\ desiredIP[r1] # "None" /\ desiredIP[r2] # "None") =>
+            desiredIP[r1] # desiredIP[r2]
+    /\ \A t \in TxIDs, r \in Resources :
+        (txPhase[t] \in CommittedInFlightPhases /\ r \in txTargets[t] /\ resourceLastRev[r] = txCommitRev[t]) =>
+            /\ (txOpKind[t][r] \in {"Create", "Update"} =>
+                    /\ desiredIP[r] \in IPs
+                    /\ ipLock[desiredIP[r]] = r)
+            /\ (prevIP[t][r] \in IPs =>
+                    ipLock[prevIP[t][r]] = r)
 
 GitLeaseExclusiveWriter ==
     \A t \in TxIDs :
@@ -1205,12 +1255,6 @@ BatchRollbackAtomicity ==
                    ELSE snapState[k][r] = [present |-> TRUE, ip |-> prevIP[t][r], spec |-> prevSpec[t][r]]
             /\ \A other \in Resources \ txTargets[t] :
                 snapState[k][other] = snapState[k - 1][other]
-
-ResourceHasUnsettledTx(r) ==
-    \E t \in TxIDs :
-        /\ r \in txTargets[t]
-        /\ (\/ (txPhase[t] = "Locking" /\ r \notin txLockCursor[t])
-            \/ txPhase[t] \in {"DryRun", "LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Monitoring", "Degraded", "Restoring", "RollingBackRuntime", "RollbackConflict"})
 
 LockReleasedOnTerminalState ==
     /\ \A r \in Resources :
