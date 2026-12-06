@@ -61,6 +61,11 @@ CPPhases == {
 
 CPNeedsRollbackRev == cpPhase \in {"CommittedUnwatched", "CrashedUnwatched", "Reconciling"}
 CPActiveOnTarget(r) == cpPhase \in {"LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Reconciling", "RollingBackRuntime"} /\ cpTarget = r
+PriorSwapSupersededBySettledCP ==
+    /\ priorSwapActive
+    /\ cpCommitRev > 0
+    /\ cpTarget = priorSwapRes
+    /\ cpPhase \in {"Completed", "RolledBack"}
 LiveRevBudgetOK == rev + 1 + (IF CPNeedsRollbackRev THEN 1 ELSE 0) <= MaxRevs
 
 Init ==
@@ -281,45 +286,52 @@ LiveBeginIPSwap(r, newIP) ==
 SettleLiveIPSwap ==
     /\ priorSwapActive = TRUE
     /\ (\/ cpPhase \in {"Idle", "Scrubbed", "SimulatedPass", "LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Reconciling", "RejectedConflict", "RejectedStaleHead", "Aborted", "Cancelled"}
-        \/ (cpTarget # priorSwapRes /\ cpPhase \in {"RollingBackRuntime", "Completed", "RolledBack"}))
-    /\ LET r == priorSwapRes
-           oldIP == priorSwapOldIP
-           newIP == priorSwapNewIP
-           leaseDefer ==
-                /\ cpPhase = "LeaseHeld"
-                /\ cpTarget = r
-                /\ cpDesiredIP = oldIP
-           committedPromote ==
-                /\ cpPhase \in {"CommittedUnwatched", "CrashedUnwatched", "Reconciling"}
-                /\ cpTarget = r
-                /\ cpDesiredIP = oldIP
-           keepOldLocked ==
-                \/ leaseDefer
-                \/ committedPromote
-                \/ oldIP = desiredIP[r]
-                \/ oldIP = newIP
-                \/ (CPActiveOnTarget(r) /\ cpPrevPresent /\ oldIP = cpPrevIP)
-           nextLiveIP ==
-                IF cpTarget = r /\ cpPhase \in {"CommittedUnwatched", "CrashedUnwatched", "Reconciling"} /\
-                   (liveIP[r] = "None" \/ (liveIP[r] = cpDesiredIP /\ cpDesiredIP # oldIP))
-                THEN liveIP[r]
-                ELSE newIP
-       IN
-       /\ liveIP' = [liveIP EXCEPT ![r] = nextLiveIP]
-       /\ priorSwapActive' = FALSE
-       /\ priorSwapRes' = "None"
-       /\ priorSwapOldIP' = "None"
-       /\ priorSwapNewIP' = "None"
-       /\ ipLock' =
-            IF keepOldLocked
-            THEN ipLock
-            ELSE IF ipLock[oldIP] = r THEN [ipLock EXCEPT ![oldIP] = "Free"] ELSE ipLock
-       /\ cpDeferredReleaseIP' = IF leaseDefer THEN oldIP ELSE cpDeferredReleaseIP
-       /\ cpClaimedNewIP' = IF committedPromote THEN oldIP ELSE cpClaimedNewIP
-       /\ unrelatedMutated' =
-            IF cpPhase \in {"LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Reconciling", "RollingBackRuntime", "Completed", "RolledBack"} /\ r # cpTarget
-            THEN [unrelatedMutated EXCEPT ![r] = TRUE]
-            ELSE unrelatedMutated
+        \/ (cpTarget # priorSwapRes /\ cpPhase \in {"RollingBackRuntime", "Completed", "RolledBack"})
+        \/ PriorSwapSupersededBySettledCP)
+    /\ IF PriorSwapSupersededBySettledCP
+       THEN /\ priorSwapActive' = FALSE
+            /\ priorSwapRes' = "None"
+            /\ priorSwapOldIP' = "None"
+            /\ priorSwapNewIP' = "None"
+            /\ UNCHANGED <<liveIP, ipLock, cpDeferredReleaseIP, cpClaimedNewIP, unrelatedMutated>>
+       ELSE LET r == priorSwapRes
+                oldIP == priorSwapOldIP
+                newIP == priorSwapNewIP
+                leaseDefer ==
+                     /\ cpPhase = "LeaseHeld"
+                     /\ cpTarget = r
+                     /\ cpDesiredIP = oldIP
+                committedPromote ==
+                     /\ cpPhase \in {"CommittedUnwatched", "CrashedUnwatched", "Reconciling"}
+                     /\ cpTarget = r
+                     /\ cpDesiredIP = oldIP
+                keepOldLocked ==
+                     \/ leaseDefer
+                     \/ committedPromote
+                     \/ oldIP = desiredIP[r]
+                     \/ oldIP = newIP
+                     \/ (CPActiveOnTarget(r) /\ cpPrevPresent /\ oldIP = cpPrevIP)
+                nextLiveIP ==
+                     IF cpTarget = r /\ cpPhase \in {"CommittedUnwatched", "CrashedUnwatched", "Reconciling"} /\
+                        (liveIP[r] = "None" \/ (liveIP[r] = cpDesiredIP /\ cpDesiredIP # oldIP))
+                     THEN liveIP[r]
+                     ELSE newIP
+            IN
+            /\ liveIP' = [liveIP EXCEPT ![r] = nextLiveIP]
+            /\ priorSwapActive' = FALSE
+            /\ priorSwapRes' = "None"
+            /\ priorSwapOldIP' = "None"
+            /\ priorSwapNewIP' = "None"
+            /\ ipLock' =
+                 IF keepOldLocked
+                 THEN ipLock
+                 ELSE IF ipLock[oldIP] = r THEN [ipLock EXCEPT ![oldIP] = "Free"] ELSE ipLock
+            /\ cpDeferredReleaseIP' = IF leaseDefer THEN oldIP ELSE cpDeferredReleaseIP
+            /\ cpClaimedNewIP' = IF committedPromote THEN oldIP ELSE cpClaimedNewIP
+            /\ unrelatedMutated' =
+                 IF cpPhase \in {"LeaseHeld", "CommittedUnwatched", "CrashedUnwatched", "Reconciling", "RollingBackRuntime", "Completed", "RolledBack"} /\ r # cpTarget
+                 THEN [unrelatedMutated EXCEPT ![r] = TRUE]
+                 ELSE unrelatedMutated
     /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, liveState, liveSpec, gitLease, cpPhase, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, crashUsed, cpCompetingClaimChecked, priorSwapUsed>>
 
 ScrubRevisionSnapshot(k, r) ==
@@ -497,6 +509,27 @@ PostCommitCrashRecover ==
     /\ cpPhase' = "Reconciling"
     /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, liveState, liveIP, liveSpec, ipLock, gitLease, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpClaimedNewIP, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, crashUsed, cpCompetingClaimChecked, priorSwapRes, priorSwapOldIP, priorSwapNewIP, priorSwapActive, cpDeferredReleaseIP, priorSwapUsed>>
 
+PostSettleRestartRecover ==
+    /\ crashUsed = FALSE
+    /\ gitLease = "Free"
+    /\ PriorSwapSupersededBySettledCP
+    /\ LET rebuiltIPLock == [ip \in IPs |->
+            IF \E r \in Resources :
+                \/ (desiredPresent[r] /\ desiredIP[r] = ip)
+                \/ liveIP[r] = ip
+            THEN CHOOSE r \in Resources :
+                \/ (desiredPresent[r] /\ desiredIP[r] = ip)
+                \/ liveIP[r] = ip
+            ELSE "Free"]
+       IN
+       /\ crashUsed' = TRUE
+       /\ ipLock' = rebuiltIPLock
+       /\ priorSwapActive' = FALSE
+       /\ priorSwapRes' = "None"
+       /\ priorSwapOldIP' = "None"
+       /\ priorSwapNewIP' = "None"
+    /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, liveState, liveIP, liveSpec, gitLease, cpPhase, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpClaimedNewIP, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, cpCompetingClaimChecked, cpDeferredReleaseIP, priorSwapUsed>>
+
 ObserveCandidatePodAttachedNewIP ==
     /\ cpPhase = "Reconciling"
     /\ (liveIP[cpTarget] # cpDesiredIP \/ liveSpec[cpTarget] # cpDesiredSpec)
@@ -523,11 +556,7 @@ ObserveCherryPickCutover ==
             IF ip \in retiredIPs /\ ipLock[ip] = r
             THEN "Free"
             ELSE ipLock[ip]]
-       /\ priorSwapActive' = IF overtookPriorSwap THEN FALSE ELSE priorSwapActive
-       /\ priorSwapRes' = IF overtookPriorSwap THEN "None" ELSE priorSwapRes
-       /\ priorSwapOldIP' = IF overtookPriorSwap THEN "None" ELSE priorSwapOldIP
-       /\ priorSwapNewIP' = IF overtookPriorSwap THEN "None" ELSE priorSwapNewIP
-    /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, gitLease, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, crashUsed, cpCompetingClaimChecked, cpDeferredReleaseIP, priorSwapUsed>>
+    /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, gitLease, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, crashUsed, cpCompetingClaimChecked, priorSwapRes, priorSwapOldIP, priorSwapNewIP, priorSwapActive, cpDeferredReleaseIP, priorSwapUsed>>
 
 CherryPickWatchdogRevert ==
     /\ cpPhase = "Reconciling"
@@ -566,7 +595,7 @@ ObserveRollbackCutoverOrStop ==
            overtookPriorSwap == (priorSwapActive /\ priorSwapRes = r)
            retiredOnRollback ==
                 ({cpClaimedNewIP}
-                 \cup (IF overtookPriorSwap THEN {priorSwapOldIP} ELSE {}))
+                 \cup (IF overtookPriorSwap THEN {priorSwapOldIP, priorSwapNewIP} ELSE {}))
                 \ {restoredIP, "None"}
        IN
        /\ cpPhase' = "RolledBack"
@@ -575,10 +604,6 @@ ObserveRollbackCutoverOrStop ==
             THEN "Free"
             ELSE ipLock[ip]]
        /\ cpClaimedNewIP' = "None"
-       /\ priorSwapActive' = IF overtookPriorSwap THEN FALSE ELSE priorSwapActive
-       /\ priorSwapRes' = IF overtookPriorSwap THEN "None" ELSE priorSwapRes
-       /\ priorSwapOldIP' = IF overtookPriorSwap THEN "None" ELSE priorSwapOldIP
-       /\ priorSwapNewIP' = IF overtookPriorSwap THEN "None" ELSE priorSwapNewIP
        /\ IF cpPrevPresent = FALSE
           THEN /\ liveState' = [liveState EXCEPT ![r] = "Deleted"]
                /\ liveIP' = [liveIP EXCEPT ![r] = "None"]
@@ -586,7 +611,7 @@ ObserveRollbackCutoverOrStop ==
           ELSE /\ liveState' = [liveState EXCEPT ![r] = "Running"]
                /\ liveIP' = [liveIP EXCEPT ![r] = cpPrevIP]
                /\ liveSpec' = [liveSpec EXCEPT ![r] = cpPrevSpec]
-    /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, gitLease, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, crashUsed, cpCompetingClaimChecked, cpDeferredReleaseIP, priorSwapUsed>>
+    /\ UNCHANGED <<rev, commitCount, desiredPresent, desiredIP, desiredSpec, snapPresent, snapIP, snapSpec, firstSnapPresent, firstSnapIP, firstSnapSpec, snapRecorded, gitLease, cpSnapRev, cpBaseHead, cpTarget, cpDesiredIP, cpDesiredSpec, cpPrevPresent, cpPrevIP, cpPrevSpec, cpCommitRev, cpRollbackRev, cpHeadMatchedAtCommit, cpBaselineState, cpBaselineIP, cpBaselineSpec, unrelatedMutated, crashUsed, cpCompetingClaimChecked, priorSwapRes, priorSwapOldIP, priorSwapNewIP, priorSwapActive, cpDeferredReleaseIP, priorSwapUsed>>
 
 TerminalStutter ==
     /\ gitLease = "Free"
@@ -615,6 +640,7 @@ Next ==
     \/ RegisterCherryPickWatchdog
     \/ PostCommitCrashBeforeWatchdog
     \/ PostCommitCrashRecover
+    \/ PostSettleRestartRecover
     \/ ObserveCandidatePodAttachedNewIP
     \/ ObserveCherryPickCutover
     \/ CherryPickWatchdogRevert
@@ -723,8 +749,9 @@ NoDoubleIPAllocation ==
         /\ priorSwapOldIP \in IPs
         /\ priorSwapNewIP \in IPs
         /\ priorSwapOldIP # priorSwapNewIP
-        /\ ipLock[priorSwapOldIP] = priorSwapRes
-        /\ ipLock[priorSwapNewIP] = priorSwapRes)
+        /\ (~PriorSwapSupersededBySettledCP =>
+            /\ ipLock[priorSwapOldIP] = priorSwapRes
+            /\ ipLock[priorSwapNewIP] = priorSwapRes))
     /\ (cpDeferredReleaseIP # "None" =>
         /\ cpTarget \in Resources
         /\ ipLock[cpDeferredReleaseIP] = cpTarget)
@@ -763,13 +790,13 @@ LockReleasedOnTerminalState ==
     /\ (cpPhase \in {"Idle", "RejectedConflict", "RejectedStaleHead", "Aborted", "Completed", "RolledBack", "Cancelled"} =>
         cpDeferredReleaseIP = "None")
     /\ \A r \in Resources :
-        (liveState[r] \in {"Absent", "Deleted"} /\ ~CPActiveOnTarget(r) /\ ~(priorSwapActive /\ priorSwapRes = r)) =>
+        (liveState[r] \in {"Absent", "Deleted"} /\ ~CPActiveOnTarget(r) /\ (~(priorSwapActive /\ priorSwapRes = r) \/ PriorSwapSupersededBySettledCP)) =>
             /\ liveIP[r] = "None"
             /\ desiredPresent[r] = FALSE
             /\ desiredIP[r] = "None"
             /\ \A ip \in IPs : ipLock[ip] # r
     /\ \A r \in Resources :
-        (liveState[r] = "Running" /\ ~CPActiveOnTarget(r) /\ ~(priorSwapActive /\ priorSwapRes = r)) =>
+        (liveState[r] = "Running" /\ ~CPActiveOnTarget(r) /\ (~(priorSwapActive /\ priorSwapRes = r) \/ PriorSwapSupersededBySettledCP)) =>
             /\ desiredPresent[r] = TRUE
             /\ liveIP[r] = desiredIP[r]
             /\ \A ip \in IPs : (ipLock[ip] = r <=> ip = liveIP[r])
