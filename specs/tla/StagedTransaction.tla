@@ -136,8 +136,13 @@ ResourceLockedByOtherTx(r, excludeTx) ==
     \E other \in TxIDs \ {excludeTx} :
         /\ r \in txTargets[other]
         /\ (\/ (txPhase[other] = "Locking" /\ r \notin txLockCursor[other])
-            \/ txPhase[other] \in {"DryRun", "LeaseHeld", "CrashedUnwatched", "Restoring", "RollingBackRuntime", "RollbackConflict"}
-            \/ (txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"} /\ txOpKind[other][r] = "Delete"))
+            \/ txPhase[other] \in {"DryRun", "LeaseHeld", "CrashedUnwatched", "RollingBackRuntime"}
+            \/ (txPhase[other] = "CommittedUnwatched" /\ txOpKind[other][r] = "Delete")
+            \/ (txPhase[other] \in {"Restoring", "RollbackConflict"}
+                /\ resourceLastRev[r] = txCommitRev[other])
+            \/ (txPhase[other] \in {"Monitoring", "Degraded"}
+                /\ resourceLastRev[r] = txCommitRev[other]
+                /\ txOpKind[other][r] = "Delete"))
 
 NonSupersededActiveHoldOnRes(excludeSet, r, ip) ==
     \E u \in TxIDs \ excludeSet :
@@ -423,13 +428,15 @@ DryRunCheckPassesNow(t) ==
         /\ overlapHoldRes # r
         /\ ~ResourceLockedByOtherTx(r, t)
         /\ (txOpKind[t][r] = "Create" =>
-                /\ ~ResourceHasUnsettledTx(r)
+                /\ ~ResourceHasNonSupersededUnsettledTx(r)
                 /\ ipLock[txReqIP[t][r]] = "Free")
         /\ (txOpKind[t][r] = "Update" =>
                 /\ ~\E other \in TxIDs \ {t} :
                     /\ r \in txTargets[other]
-                    /\ txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"}
                     /\ txOpKind[other][r] # "Update"
+                    /\ (\/ txPhase[other] = "CommittedUnwatched"
+                        \/ (txPhase[other] \in {"Monitoring", "Degraded"}
+                            /\ resourceLastRev[r] = txCommitRev[other]))
                 /\ ipLock[desiredIP[r]] = r
                 /\ ipLock[txReqIP[t][r]] \in {"Free", r})
         /\ (txOpKind[t][r] = "Delete" =>
@@ -653,7 +660,7 @@ CanAcquireResourceOp(t, r) ==
     /\ ~ResourceLockedByOtherTx(r, t)
     /\ NoIntraBatchIPReuse(txTargets[t], txOpKind[t], txReqIP[t])
     /\ CASE txOpKind[t][r] = "Create" ->
-                /\ ~ResourceHasUnsettledTx(r)
+                /\ ~ResourceHasNonSupersededUnsettledTx(r)
                 /\ clusterState[r] \in {"Absent", "Deleted"}
                 /\ committedSpec[r] = 0
                 /\ liveIP[r] = "None"
@@ -663,8 +670,10 @@ CanAcquireResourceOp(t, r) ==
          [] txOpKind[t][r] = "Update" ->
                 /\ ~\E other \in TxIDs \ {t} :
                     /\ r \in txTargets[other]
-                    /\ txPhase[other] \in {"CommittedUnwatched", "Monitoring", "Degraded"}
                     /\ txOpKind[other][r] # "Update"
+                    /\ (\/ txPhase[other] = "CommittedUnwatched"
+                        \/ (txPhase[other] \in {"Monitoring", "Degraded"}
+                            /\ resourceLastRev[r] = txCommitRev[other]))
                 /\ clusterState[r] = "Running"
                 /\ liveIP[r] \in IPs
                 /\ desiredIP[r] \in IPs
@@ -907,6 +916,7 @@ CompleteWatchdogHandoff(t) ==
                 /\ ip # desiredIP[r]
                 /\ ip # liveIP[r]
                 /\ ip # overlapHoldIP
+                /\ ~NonSupersededActiveHoldOnRes({t, u}, r, ip)
                 /\ ((txPhase[u] = "Locking" /\ r \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
                 /\ r \in txTargets[u]
                 /\ txReqIP[u][r] = ip}
@@ -1150,6 +1160,7 @@ ObserveNicCutoverOrStop(t, r) ==
                         /\ ip # desiredIP[x]
                         /\ ip # updatedLiveMap[x]
                         /\ ip # overlapHoldIP
+                        /\ ~NonSupersededActiveHoldOnRes({t, u}, x, ip)
                         /\ ((txPhase[u] = "Locking" /\ x \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
                         /\ x \in txTargets[u]
                         /\ txReqIP[u][x] = ip}
@@ -1274,6 +1285,7 @@ BatchReconcileSucceeds(t) ==
                 /\ ip # desiredIP[r]
                 /\ ip # liveIP[r]
                 /\ ip # overlapHoldIP
+                /\ ~NonSupersededActiveHoldOnRes({t, u}, r, ip)
                 /\ ((txPhase[u] = "Locking" /\ r \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
                 /\ r \in txTargets[u]
                 /\ txReqIP[u][r] = ip}
@@ -1377,6 +1389,7 @@ CompleteBatchRollback(t) ==
                                     /\ ip # restoredDesiredIP[r]
                                     /\ ip # liveIP[r]
                                     /\ ip # overlapHoldIP
+                                    /\ ~NonSupersededActiveHoldOnRes({t, u}, r, ip)
                                     /\ ((txPhase[u] = "Locking" /\ r \notin txLockCursor[u]) \/ txPhase[u] \in {"DryRun", "LeaseHeld"})
                                     /\ r \in txTargets[u]
                                     /\ txReqIP[u][r] = ip}
@@ -1669,5 +1682,15 @@ LockReleasedOnTerminalState ==
             /\ liveIP[r] = desiredIP[r]
             /\ liveIP[r] \in IPs
             /\ \A ip \in IPs : (ipLock[ip] = r <=> ip = liveIP[r])
+
+
+ThreeTxPartialSettleBound ==
+    /\ ghostStatus = "None"
+    /\ ~ghostRejectObserved
+    /\ overlapHoldIP = "None"
+    /\ ~handoffCompetingClaimChecked
+    /\ Cardinality({t \in TxIDs : txPhase[t] \in {"Drafting", "Locking", "DryRun", "LeaseHeld"}}) <= 1
+    /\ \A t \in TxIDs :
+        txOrigin[t] = "UserStaged" => Cardinality(txTargets[t]) > 1
 
 ====
