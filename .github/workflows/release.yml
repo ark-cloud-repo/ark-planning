@@ -40,6 +40,7 @@ jobs:
           everystate -workers auto -config BootstrapDAG.cfg BootstrapDAG.tla
           everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
           everystate -workers auto -config StagedTransactionOverlap3IP.cfg StagedTransaction.tla
+          everystate -workers auto -config StagedTransaction3Tx.cfg StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_deferred_release_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransaction.cfg -trace traces/staged_partial_supersede_restart_example.ndjson StagedTransaction.tla
@@ -48,6 +49,7 @@ jobs:
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_reg_inversion_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_post_settle_restart_example.ndjson StagedTransaction.tla
           everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_rollback_restart_example.ndjson StagedTransaction.tla
+          everystate conform -config StagedTransaction3Tx.cfg -trace traces/staged_partial_settle_recreate_3tx_example.ndjson StagedTransaction.tla
           everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
           everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
 
