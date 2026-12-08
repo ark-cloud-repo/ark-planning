@@ -65,6 +65,8 @@ jobs:
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_03_r3_recreate_unverified_high_gen.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_04_r3_launcher_before_vmi_cold_historical.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_05_vm_callback_stale_and_fatal.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_06_pending_vmi_confirms_ownership.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_07_name_reuse_distinct_uid_no_false_deferral.ndjson InformerRuntimeOwnership.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'

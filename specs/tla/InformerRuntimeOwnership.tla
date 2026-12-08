@@ -47,17 +47,39 @@ OwnersWithUnknown == OwnerUIDs \cup {"unknown"}
 OwnersWithNone == OwnerUIDs \cup {"none"}
 VMIsWithNone == VMIs \cup {"none"}
 IPsWithNone == IPs \cup {"none"}
+SlotNames == {"n1", "n2"}
+SlotName(v) == IF v = "v2" THEN "n2" ELSE "n1"
 Phases == {"Absent", "Pending", "Running", "Failed", "Succeeded", "Deleted"}
 UpsertPhases == {"Pending", "Running", "Failed", "Succeeded"}
+VMIUpsertPhases == {"Pending", "Running", "Failed"}
+PodUpsertPhases == {"Running", "Failed"}
 LivePhases == {"Pending", "Running"}
 TerminalPhases == {"Failed", "Succeeded"}
 InactivePhases == {"Failed", "Succeeded", "Deleted"}
 TimeBuckets == 1..2
 MaxSeq == 4
-AuditCodes == {"none", "false_degraded", "high_gen_masked", "silent_drop", "cold_historical_masked"}
+AuditCodes == {
+    "none",
+    "false_degraded",
+    "high_gen_masked",
+    "silent_drop",
+    "cold_historical_masked",
+    "shared_name_order_masked"
+}
 
 FirstSeq(vS, pS, v) ==
     IF vS[v] > 0 /\ (pS[v] = 0 \/ vS[v] < pS[v]) THEN vS[v] ELSE pS[v]
+
+UIDOnlyFirstSeqIn(vS, pS, v) ==
+    IF vS[v] > 0 /\ (pS[v] = 0 \/ vS[v] < pS[v]) THEN vS[v] ELSE pS[v]
+
+SlotUsed(x) ==
+    vmiSeq[x] > 0 \/ podSeq[x] > 0
+
+SlotRetired(x) ==
+    /\ SlotUsed(x)
+    /\ vmiPhase[x] \notin LivePhases
+    /\ podPhase[x] \notin LivePhases
 
 RuntimeTargetMatchesFor(u, g, wantIP, owner, gen, ip) ==
     /\ ~(u # "none" /\ owner # "unknown" /\ owner # u)
@@ -68,9 +90,9 @@ RuntimeTargetMatchesFor(u, g, wantIP, owner, gen, ip) ==
 IsActiveVMITrustworthyIn(u, g, wantIP, act, staleSet, vObs, vPh, vOwn, vG, vI, pPh, pOwn, pG, pI) ==
     /\ act \in VMIs
     /\ act \notin staleSet
-    /\ (\/ (vPh[act] \in LivePhases /\ RuntimeTargetMatchesFor(u, g, wantIP, vOwn[act], vG[act], vI[act]))
-        \/ (vObs[act] /\ vPh[act] \notin InactivePhases /\ RuntimeTargetMatchesFor(u, g, wantIP, vOwn[act], vG[act], vI[act]))
-        \/ (pPh[act] = "Running" /\ vPh[act] \notin TerminalPhases /\ RuntimeTargetMatchesFor(u, g, wantIP, pOwn[act], pG[act], pI[act])))
+    /\ IF vObs[act]
+       THEN vPh[act] \notin TerminalPhases /\ RuntimeTargetMatchesFor(u, g, wantIP, vOwn[act], vG[act], vI[act])
+       ELSE pPh[act] = "Running" /\ RuntimeTargetMatchesFor(u, g, wantIP, pOwn[act], pG[act], pI[act])
 
 VMIEntrySupersedesIn(
     u, g, wantIP, act, staleSet,
@@ -147,6 +169,22 @@ PodSupersedesIn(
        ELSE IF wantIP # "none" /\ fIP # wantIP THEN TRUE
        ELSE IF fEverActive THEN pS[cand] > fSeq
        ELSE FALSE
+
+UnobservedPodSupersededByRunningVMIIn(
+    u, g, vObs, vPh, vOwn, vG, vT,
+    fVMI, fOwner, fGen, refTime
+) ==
+    /\ ~vObs[fVMI]
+    /\ \E cand \in VMIs \ {fVMI} :
+           /\ vPh[cand] = "Running"
+           /\ ~(u # "none" /\ vOwn[cand] # "unknown" /\ vOwn[cand] # u)
+           /\ ~(vOwn[cand] # "unknown" /\ fOwner # "unknown" /\ vOwn[cand] # fOwner)
+           /\ ~(u # "none" /\ vOwn[cand] = "unknown" /\ g > 0 /\ vG[cand] > g)
+           /\ ~(u # "none" /\ vOwn[cand] = "unknown" /\ fOwner = u)
+           /\ ~(g > 0 /\ fGen >= g /\ vG[cand] < g)
+           /\ ~(g > 0 /\ vG[cand] > 0 /\ vG[cand] < g)
+           /\ (vT[cand] = 0 \/ refTime = 0 \/ ~(refTime > vT[cand]))
+           /\ ~(vG[cand] > 0 /\ fGen > 0 /\ fGen > vG[cand])
 
 FailureAttrsIn(v, vObs, vPh, vOwn, vG, vI, vT, vS, eVMI, pOwn, pG, pI, pT, pS, ePod) ==
     IF vPh[v] = "Failed"
@@ -280,6 +318,22 @@ StepFalseDegraded(
                     /\ fEverActive
                     /\ vS[cand] > fSeq
                     /\ ~(act = fVMI /\ IsActiveVMITrustworthyIn(u, g, wantIP, act, staleSet, vObs, vPh, vOwn, vG, vI, pPh, pOwn, pG, pI)))))
+    \/ (\E cand \in VMIs \ {fVMI} :
+            LET cGen == IF pG[cand] > 0 THEN pG[cand] ELSE vG[cand] IN
+            /\ pPh[cand] = "Running"
+            /\ vPh[cand] \notin TerminalPhases
+            /\ u # "none"
+            /\ (pOwn[cand] = u \/ (vObs[cand] /\ vOwn[cand] = u))
+            /\ fOwner = u
+            /\ cGen >= g
+            /\ cGen >= fGen
+            /\ RuntimeTargetMatchesFor(u, g, wantIP, u, cGen, pI[cand])
+            /\ (cGen > fGen
+                \/ pT[cand] > fTime
+                \/ (pT[cand] = fTime
+                    /\ fEverActive
+                    /\ pS[cand] > fSeq
+                    /\ ~(act = fVMI /\ IsActiveVMITrustworthyIn(u, g, wantIP, act, staleSet, vObs, vPh, vOwn, vG, vI, pPh, pOwn, pG, pI)))))
     \/ (~del /\ \E cand \in VMIs \ {fVMI} :
             /\ u # "none"
             /\ fOwner = u
@@ -323,6 +377,39 @@ StepColdHistoricalMasked(
     /\ fGen > 0
     /\ fGen < g
     /\ (\A c \in VMIs \ {fVMI} : vPh[c] \notin LivePhases /\ pPh[c] # "Running")
+    /\ ~emittedNow
+
+StepSharedNameOrderMasked(
+    u, g, wantIP, act, staleSet,
+    vObs, vPh, vOwn, vG, vI, vT, vS,
+    pPh, pOwn, pG, pI, pT, pS,
+    fVMI, fOwner, fGen, fIP, fTime, fEverActive, emittedNow
+) ==
+    LET uidSeq == UIDOnlyFirstSeqIn(vS, pS, fVMI) IN
+    /\ u # "none"
+    /\ g > 0
+    /\ fOwner = u
+    /\ fGen >= g
+    /\ (wantIP = "none" \/ fIP = wantIP)
+    /\ \E w \in VMIs \ {fVMI} :
+           /\ SlotName(w) = SlotName(fVMI)
+           /\ pS[w] > 0
+           /\ pS[w] < uidSeq
+    /\ ~IsFailureImmediatelySupersededIn(
+            u, g, wantIP, act, staleSet,
+            vObs, vPh, vOwn, vG, vI, vT, vS,
+            pPh, pOwn, pG, pI, pT, pS,
+            fVMI, fOwner, fGen, fIP, fTime, uidSeq, fEverActive)
+    /\ \A cand \in VMIs \ {fVMI} :
+           ( /\ cand \notin staleSet
+             /\ pPh[cand] = "Running"
+             /\ pOwn[cand] = "unknown"
+             /\ ~vObs[cand]
+             /\ ~(g > 0 /\ pG[cand] > g) )
+           => ( /\ (IF pG[cand] = 0 THEN g ELSE pG[cand]) <= fGen
+                /\ ~(pT[cand] > 0 /\ fTime > 0 /\ pT[cand] > fTime)
+                /\ ~(act = cand /\ IsActiveVMITrustworthyIn(u, g, wantIP, act, staleSet, vObs, vPh, vOwn, vG, vI, pPh, pOwn, pG, pI))
+                /\ pS[cand] <= uidSeq )
     /\ ~emittedNow
 
 StepSilentDrop(
@@ -393,13 +480,40 @@ HighOrForeignNow ==
             \/ (vmiObserved[x] /\ vmiOwner[x] = "unknown")
             \/ (podSeq[x] > 0 /\ podGen[x] = 0))
 
+ThreeSlotPreV2Domain ==
+    /\ vmPresent
+    /\ ~vmDeleted
+    /\ vmUID = "u1"
+    /\ vmDesiredIP = "ip1"
+    /\ vmGen = 2
+    /\ vmMaxGen = 2
+    /\ activeVMI = "none"
+    /\ staleActiveVMIs = {}
+    /\ vmiTime["v1"] <= 1
+    /\ podTime["v1"] <= 1
+    /\ \A x \in {"v1", "v2"} :
+           /\ vmiIP[x] \in {"none", "ip1"}
+           /\ podIP[x] \in {"none", "ip1"}
+           /\ vmiGen[x] \in {0, 2}
+           /\ podGen[x] \in {0, 2}
+           /\ vmiOwner[x] \in {"unknown", "u1"}
+           /\ podOwner[x] \in {"unknown", "u1"}
+
+ThreeSlotCleanDomain ==
+    /\ ThreeSlotPreV2Domain
+    /\ podSeq["v1"] > 0
+    /\ podPhase["v2"] = "Running"
+    /\ podOwner["v2"] = "unknown"
+    /\ ~vmiObserved["v2"]
+
 VMUpsert(inUID, inGen, inDesiredIP, inActiveVMI, fatalStatus) ==
     /\ ~(vmPresent /\ ~vmDeleted /\ inUID = vmUID /\ inGen = vmGen /\ inDesiredIP = vmDesiredIP /\ inActiveVMI = activeVMI /\ ~fatalStatus)
     /\ (fatalStatus => (nextSeq = 0 /\ ~emittedFatalVM))
+    /\ (SlotUsed("v3") => (inUID = "u1" /\ inGen <= 2 /\ inDesiredIP = "ip1" /\ inActiveVMI = "none" /\ ~fatalStatus))
     /\ (vmUID = "none" => inUID = "u1")
     /\ (vmUID = "u2" => inUID = "u2")
     /\ (vmDeleted => inUID # vmUID)
-    /\ (inUID = "u2" => (inGen = 2 /\ inDesiredIP = "ip1" /\ inActiveVMI = "none"))
+    /\ (inUID = "u2" => (inGen = 2 /\ inDesiredIP = "ip1" /\ inActiveVMI = "none" /\ ~SlotUsed("v3")))
     /\ (inGen = 3 => (vmUID = "none" /\ inDesiredIP = "ip1"))
     /\ inActiveVMI \in {"none", "v1"}
     /\ inUID \in OwnerUIDs
@@ -413,7 +527,7 @@ VMUpsert(inUID, inGen, inDesiredIP, inActiveVMI, fatalStatus) ==
                      /\ inDesiredIP = vmDesiredIP
                      /\ (activeVMI = "v1" => inActiveVMI = "v1"))
               /\ (HasIP2Now => (inGen <= 2 /\ inActiveVMI = "none"))
-              /\ ((HighOrForeignNow \/ ~HasIP1Now \/ inActiveVMI = "v1") => inDesiredIP = "ip1"))
+              /\ ((HighOrForeignNow \/ ~HasIP1Now \/ inActiveVMI = "v1" \/ SlotUsed("v3")) => inDesiredIP = "ip1"))
     /\ LET sameUID == (vmUID = "none" \/ inUID = vmUID)
            skipOlder == (sameUID /\ vmGen > 0 /\ inGen < vmGen)
            templateChanged ==
@@ -494,6 +608,7 @@ VMDelete ==
     /\ vmPresent
     /\ ~vmDeleted
     /\ vmUID # "u2"
+    /\ ~SlotUsed("v3")
     /\ (nextSeq <= 1 \/ pendingFailures # {})
     /\ vmPresent' = FALSE
     /\ vmDeleted' = TRUE
@@ -508,32 +623,74 @@ VMDelete ==
 VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
     /\ inPhase # vmiPhase[v]
     /\ vmiPhase[v] \notin InactivePhases
+    /\ (vmiPhase[v] = "Running" => inPhase = "Failed")
+    /\ (inPhase = "Running" => inIP \in IPs)
+    /\ (inPhase = "Pending" =>
+           /\ vmPresent
+           /\ ~vmDeleted
+           /\ vmUID = "u1"
+           /\ inGen <= 2
+           /\ staleActiveVMIs = {}
+           /\ (\A x \in VMIs \ {v} : vmiPhase[x] # "Pending")
+           /\ (podSeq[v] = 0 =>
+                  /\ inIP = "none"
+                  /\ vmDesiredIP = "ip1"
+                  /\ activeVMI = "none"
+                  /\ inOwner = "u1"
+                  /\ (v = "v1" => nextSeq = 0)))
+    /\ ((inPhase = "Failed" /\ ~vmiObserved[v]) => inIP \in IPs)
+    /\ ((vmiPhase[v] = "Pending" /\ vmiIP[v] = "none" /\ podSeq[v] = 0 /\ inPhase = "Failed") => inIP = "none")
+    /\ (v = "v3" => (SlotRetired("v1") /\ SlotUsed("v2")))
+    /\ (v = "v2" => (SlotUsed("v1") \/ activeVMI = "v1"))
     /\ (vmiObserved[v] =>
            /\ inGen = vmiGen[v]
-           /\ inIP = vmiIP[v]
+           /\ (vmiIP[v] # "none" => inIP = vmiIP[v])
            /\ inTime = vmiTime[v]
            /\ (vmiOwner[v] # "unknown" => inOwner = vmiOwner[v]))
     /\ (podSeq[v] > 0 =>
-           /\ inIP = podIP[v]
+           /\ (inIP # "none" => inIP = podIP[v])
            /\ inTime = podTime[v]
            /\ (podGen[v] > 0 => inGen = podGen[v])
            /\ (podOwner[v] # "unknown" => inOwner = podOwner[v]))
-    /\ (vmiSeq[v] = 0 => (nextSeq < 2 \/ (nextSeq = 2 /\ v = "v2" /\ podSeq["v2"] > 0)))
+    /\ LET threeSlotMode == (v = "v3" \/ SlotUsed("v3"))
+           maxThreeSeq == IF vmiSeq["v1"] > 0 /\ podSeq["v1"] > 0 THEN MaxSeq ELSE 3
+           effOwnerCandidate == IF inOwner = "unknown" /\ vmiObserved[v] THEN vmiOwner[v] ELSE inOwner
+       IN
+       /\ (threeSlotMode =>
+              /\ (~SlotUsed("v3") => ThreeSlotCleanDomain)
+              /\ SlotRetired("v1")
+              /\ SlotUsed("v2")
+              /\ vmPresent
+              /\ ~vmDeleted
+              /\ vmUID = "u1"
+              /\ vmDesiredIP = "ip1"
+              /\ activeVMI = "none"
+              /\ staleActiveVMIs = {}
+              /\ (inIP # "none" => inIP = "ip1")
+              /\ inGen = 2
+              /\ (v = "v3" => inOwner = "u1"))
+       /\ (vmiSeq[v] = 0 =>
+              IF threeSlotMode
+              THEN (nextSeq < MaxSeq /\ (nextSeq < maxThreeSeq \/ podSeq[v] > 0))
+              ELSE (nextSeq < 2 \/ (nextSeq = 2 /\ v = "v2" /\ podSeq["v2"] > 0)))
+       /\ (vmiIP[v] = "none" /\ podSeq[v] = 0 /\ inIP # "none" =>
+              /\ (HasIP2Now => (effOwnerCandidate = "u1" /\ inGen <= 2))
+              /\ ((HighOrForeignNow \/ ~HasIP1Now \/ threeSlotMode) => inIP = "ip1"))
     /\ (vmiSeq[v] = 0 /\ vmUID = "none" => nextSeq = 0)
-    /\ (v = "v2" => (vmiSeq["v1"] > 0 \/ podSeq["v1"] > 0 \/ activeVMI = "v1"))
-    /\ ((inGen = 3 \/ inOwner # "u1") => inIP = "ip1")
-    /\ ((inOwner = "unknown" \/ (vmUID = "none" /\ ~vmiObserved[v])) => (inIP = "ip1" /\ inTime = 1))
-    /\ inPhase \in {"Running", "Failed"}
+    /\ (((inGen = 3 \/ inOwner # "u1") /\ inIP # "none") => inIP = "ip1")
+    /\ ((inOwner = "unknown" \/ (vmUID = "none" /\ ~vmiObserved[v])) => (inIP \in {"ip1", "none"} /\ inTime = 1))
+    /\ inPhase \in VMIUpsertPhases
     /\ v \in VMIs
     /\ inOwner \in OwnersWithUnknown
     /\ inGen \in Gens
-    /\ inIP \in IPs
+    /\ inIP \in IPsWithNone
     /\ inTime \in TimeBuckets
     /\ (inOwner = "u2" => (vmUID # "none" \/ (\E x \in VMIs : vmiOwner[x] = "u1" \/ podOwner[x] = "u1")))
     /\ (~vmiObserved[v] /\ podSeq[v] = 0 =>
            /\ (HasIP2Now => (inOwner = "u1" /\ inGen <= 2))
-           /\ ((HighOrForeignNow \/ ~HasIP1Now) => inIP = "ip1")
-           /\ (inTime = 2 => \A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2))
+           /\ (inTime = 2 =>
+                  \/ (v = "v3" /\ (\E x \in VMIs \ {v} : vmiTime[x] = 1 \/ podTime[x] = 1))
+                  \/ (\A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2)))
     /\ (~vmiObserved[v] /\ podSeq[v] > 0 /\ HasIP2Now => inOwner = "u1")
     /\ LET allocSeq == (vmiSeq[v] = 0)
            curSeq == IF allocSeq THEN nextSeq + 1 ELSE vmiSeq[v]
@@ -579,7 +736,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
                       podPhase, nextPOwn, nextPG, podIP, podTime, podSeq,
                       v, effOwner, effGen, effIP, effTime, fSeq, wasEverActive)
            emitThis == (isFailed /\ ~immSup /\ ~deferThis)
-           priorPending == IF isFailed THEN pendingFailures \ {v} ELSE pendingFailures
+           priorPending == pendingFailures \ {v}
            discardedPrior == {p \in priorPending :
                LET fa == FailureAttrsIn(p, nextVObs, nextVPh, nextVOwn, nextVG, nextVI, nextVT, nextVS, nextEVMI, nextPOwn, nextPG, podIP, podTime, podSeq, everActivePod) IN
                \/ vmDeleted
@@ -623,6 +780,13 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
                /\ StepColdHistoricalMasked(
                       vmUID, vmGen, nextVPh, podPhase,
                       v, effOwner, effGen, wasEverActive, emitThis)
+           sharedOrderMasked ==
+               /\ isFailed
+               /\ StepSharedNameOrderMasked(
+                      vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
+                      nextVObs, nextVPh, nextVOwn, nextVG, nextVI, nextVT, nextVS,
+                      podPhase, nextPOwn, nextPG, podIP, podTime, podSeq,
+                      v, effOwner, effGen, effIP, effTime, wasEverActive, emitThis)
            silentDrop == StepSilentDrop(
                priorPending, keptPrior, nextEmitted,
                vmDeleted, vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
@@ -647,6 +811,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
               ELSE IF falseDeg THEN "false_degraded"
               ELSE IF highMasked THEN "high_gen_masked"
               ELSE IF coldMasked THEN "cold_historical_masked"
+              ELSE IF sharedOrderMasked THEN "shared_name_order_masked"
               ELSE IF silentDrop THEN "silent_drop"
               ELSE "none"
        /\ UNCHANGED <<
@@ -657,7 +822,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
 VMIDelete(v) ==
     /\ v \in VMIs
     /\ vmiPhase[v] \in LivePhases
-    /\ (nextSeq <= 1 \/ pendingFailures # {})
+    /\ (nextSeq <= 1 \/ pendingFailures # {} \/ (v = "v1" /\ nextSeq = 2 /\ vmiSeq["v1"] > 0 /\ podSeq["v1"] > 0 /\ ThreeSlotPreV2Domain))
     /\ LET nextVPh == [vmiPhase EXCEPT ![v] = "Deleted"]
            discardedSet == {p \in pendingFailures :
                LET fa == FailureAttrsIn(p, vmiObserved, nextVPh, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq, everActiveVMI, podOwner, podGen, podIP, podTime, podSeq, everActivePod) IN
@@ -700,23 +865,52 @@ VMIDelete(v) ==
 LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
     /\ inPhase # podPhase[v]
     /\ podPhase[v] \notin InactivePhases
+    /\ (v = "v3" => (SlotRetired("v1") /\ SlotUsed("v2")))
+    /\ (v = "v2" => (SlotUsed("v1") \/ activeVMI = "v1"))
     /\ (podSeq[v] > 0 =>
            /\ inIP = podIP[v]
            /\ inTime = podTime[v]
            /\ (podGen[v] > 0 => inGen = podGen[v]))
     /\ (vmiObserved[v] =>
-           /\ inIP = vmiIP[v]
+           /\ (vmiIP[v] # "none" => inIP = vmiIP[v])
            /\ inTime = vmiTime[v]
            /\ (inGen > 0 => inGen = vmiGen[v]))
     /\ (~vmiObserved[v] => inOwner = "unknown")
     /\ (vmiObserved[v] => inOwner \in {"unknown", vmiOwner[v]})
-    /\ (podSeq[v] = 0 => nextSeq < 2)
+    /\ LET preThreeSlotV2 ==
+               /\ v = "v2"
+               /\ ~SlotUsed("v2")
+               /\ ~SlotUsed("v3")
+               /\ SlotRetired("v1")
+               /\ vmiSeq["v1"] > 0
+               /\ podSeq["v1"] > 0
+               /\ ThreeSlotPreV2Domain
+           threeSlotMode == (v = "v3" \/ SlotUsed("v3"))
+           maxThreeSeq == IF vmiSeq["v1"] > 0 /\ podSeq["v1"] > 0 THEN MaxSeq ELSE 3
+       IN
+       /\ (threeSlotMode =>
+              /\ (~SlotUsed("v3") => ThreeSlotCleanDomain)
+              /\ SlotRetired("v1")
+              /\ SlotUsed("v2")
+              /\ vmPresent
+              /\ ~vmDeleted
+              /\ vmUID = "u1"
+              /\ vmDesiredIP = "ip1"
+              /\ activeVMI = "none"
+              /\ staleActiveVMIs = {}
+              /\ inIP = "ip1"
+              /\ inGen \in {0, 2})
+       /\ (podSeq[v] = 0 =>
+              IF threeSlotMode
+              THEN nextSeq < maxThreeSeq
+              ELSE IF preThreeSlotV2
+              THEN nextSeq < 3
+              ELSE nextSeq < 2)
     /\ (podSeq[v] = 0 /\ vmUID = "none" => nextSeq = 0)
-    /\ (v = "v2" => (vmiSeq["v1"] > 0 \/ podSeq["v1"] > 0 \/ activeVMI = "v1"))
     /\ (vmiPhase[v] \in InactivePhases /\ podPhase[v] = "Absent" => inPhase \in TerminalPhases)
     /\ ((inGen = 3 \/ inGen = 0) => inIP = "ip1")
     /\ ((inGen = 0 \/ (vmUID = "none" /\ podSeq[v] = 0)) => (inIP = "ip1" /\ inTime = 1))
-    /\ inPhase \in {"Running", "Failed"}
+    /\ inPhase \in PodUpsertPhases
     /\ v \in VMIs
     /\ inGen \in GensWithZero
     /\ inIP \in IPs
@@ -724,7 +918,9 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
     /\ (podSeq[v] = 0 /\ HasIP2Now => (inGen >= 1 /\ inGen <= 2))
     /\ (podSeq[v] = 0 /\ ~vmiObserved[v] =>
            /\ ((HighOrForeignNow \/ ~HasIP1Now) => inIP = "ip1")
-           /\ (inTime = 2 => \A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2))
+           /\ (inTime = 2 =>
+                  \/ (v = "v3" /\ (\E x \in VMIs \ {v} : vmiTime[x] = 1 \/ podTime[x] = 1))
+                  \/ (\A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2)))
     /\ LET allocSeq == (podSeq[v] = 0)
            curSeq == IF allocSeq THEN nextSeq + 1 ELSE podSeq[v]
            nextNSeq == IF allocSeq THEN nextSeq + 1 ELSE nextSeq
@@ -745,11 +941,14 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            refTime == IF vmiObserved[v] /\ vmiTime[v] > 0 THEN vmiTime[v] ELSE inTime
            immSup ==
                /\ isFailed
-               /\ IsFailureImmediatelySupersededIn(
-                      vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
-                      vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq,
-                      nextPPh, nextPOwn, nextPG, nextPI, nextPT, nextPS,
-                      v, effOwner, effGen, inIP, refTime, fSeq, wasEverActive)
+               /\ (\/ IsFailureImmediatelySupersededIn(
+                          vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
+                          vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq,
+                          nextPPh, nextPOwn, nextPG, nextPI, nextPT, nextPS,
+                          v, effOwner, effGen, inIP, refTime, fSeq, wasEverActive)
+                   \/ UnobservedPodSupersededByRunningVMIIn(
+                          vmUID, vmGen, vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiTime,
+                          v, effOwner, effGen, refTime))
            deferThis ==
                /\ isFailed
                /\ ~immSup
@@ -804,6 +1003,13 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
                /\ StepColdHistoricalMasked(
                       vmUID, vmGen, vmiPhase, nextPPh,
                       v, effOwner, effGen, wasEverActive, emitThis)
+           sharedOrderMasked ==
+               /\ isFailed
+               /\ StepSharedNameOrderMasked(
+                      vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
+                      vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq,
+                      nextPPh, nextPOwn, nextPG, nextPI, nextPT, nextPS,
+                      v, effOwner, effGen, inIP, refTime, wasEverActive, emitThis)
            silentDrop == StepSilentDrop(
                priorPending, keptPrior, nextEmitted,
                vmDeleted, vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs,
@@ -826,6 +1032,7 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
               ELSE IF falseDeg THEN "false_degraded"
               ELSE IF highMasked THEN "high_gen_masked"
               ELSE IF coldMasked THEN "cold_historical_masked"
+              ELSE IF sharedOrderMasked THEN "shared_name_order_masked"
               ELSE IF silentDrop THEN "silent_drop"
               ELSE "none"
        /\ UNCHANGED <<
@@ -836,7 +1043,7 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
 LauncherPodDelete(v) ==
     /\ v \in VMIs
     /\ podPhase[v] \in LivePhases
-    /\ (nextSeq <= 1 \/ pendingFailures # {})
+    /\ (nextSeq <= 1 \/ pendingFailures # {} \/ (v = "v1" /\ nextSeq = 2 /\ vmiSeq["v1"] > 0 /\ podSeq["v1"] > 0 /\ ThreeSlotPreV2Domain))
     /\ LET nextPPh == [podPhase EXCEPT ![v] = "Deleted"]
            discardedSet == {p \in pendingFailures :
                LET fa == FailureAttrsIn(p, vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq, everActiveVMI, podOwner, podGen, podIP, podTime, podSeq, everActivePod) IN
@@ -879,18 +1086,17 @@ LauncherPodDelete(v) ==
 TerminalStutter ==
     /\ UNCHANGED vars
 
-ActiveOrFailedPhases == {"Running", "Failed"}
 BoundedActiveVMIs == {"none", "v1"}
 
 Next ==
     \/ \E u \in OwnerUIDs, g \in Gens, ip \in IPs, act \in BoundedActiveVMIs, fatal \in BOOLEAN :
            VMUpsert(u, g, ip, act, fatal)
     \/ VMDelete
-    \/ \E v \in VMIs, own \in OwnersWithUnknown, g \in Gens, ip \in IPs, t \in TimeBuckets, ph \in ActiveOrFailedPhases :
+    \/ \E v \in VMIs, own \in OwnersWithUnknown, g \in Gens, ip \in IPsWithNone, t \in TimeBuckets, ph \in VMIUpsertPhases :
            VMIUpsert(v, own, g, ip, t, ph)
     \/ \E v \in VMIs :
            VMIDelete(v)
-    \/ \E v \in VMIs, own \in {"unknown"}, g \in GensWithZero, ip \in IPs, t \in TimeBuckets, ph \in ActiveOrFailedPhases :
+    \/ \E v \in VMIs, own \in {"unknown"}, g \in GensWithZero, ip \in IPs, t \in TimeBuckets, ph \in PodUpsertPhases :
            LauncherPodUpsert(v, own, g, ip, t, ph)
     \/ \E v \in VMIs :
            LauncherPodDelete(v)
@@ -966,5 +1172,43 @@ NoColdHistoricalSuppressionAfterActiveLauncher ==
 
 StaleVMCallbackNeverDowngradesGeneration ==
     vmPresent => vmGen = vmMaxGen
+
+UIDOrderIsolatedFromSharedNameHistory ==
+    /\ auditViolation # "shared_name_order_masked"
+    /\ \A v \in pendingFailures :
+           LET uidSeq == UIDOnlyFirstSeqIn(vmiSeq, podSeq, v)
+               fa == FailureAttrsIn(v, vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, vmiTime, vmiSeq, everActiveVMI, podOwner, podGen, podIP, podTime, podSeq, everActivePod)
+           IN
+           /\ fa.seq = uidSeq
+           /\ \E cand \in VMIs \ {v} :
+                  LET hypGen == IF podGen[cand] = 0 THEN vmGen ELSE podGen[cand] IN
+                  /\ cand \notin staleActiveVMIs
+                  /\ podPhase[cand] = "Running"
+                  /\ podOwner[cand] = "unknown"
+                  /\ ~vmiObserved[cand]
+                  /\ ~(vmGen > 0 /\ podGen[cand] > vmGen)
+                  /\ (vmDesiredIP # "none" => podIP[cand] = vmDesiredIP)
+                  /\ (\/ (hypGen > 0 /\ fa.gen > 0 /\ hypGen > fa.gen)
+                      \/ (podTime[cand] > 0 /\ fa.time > 0 /\ podTime[cand] > fa.time)
+                      \/ (activeVMI = cand /\ IsActiveVMITrustworthyIn(vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs, vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, podPhase, podOwner, podGen, podIP))
+                      \/ (vmDesiredIP # "none" /\ fa.ip # vmDesiredIP)
+                      \/ ((everActiveVMI[v] \/ everActivePod[v]) /\ podSeq[cand] > uidSeq /\ ~(podTime[cand] > 0 /\ fa.time > 0 /\ podTime[cand] < fa.time)))
+           /\ ~( /\ vmUID # "none"
+                 /\ fa.owner = vmUID
+                 /\ \E w \in VMIs \ {v} :
+                        /\ SlotName(w) = SlotName(v)
+                        /\ podSeq[w] > 0
+                        /\ podSeq[w] < uidSeq
+                 /\ \A cand \in VMIs \ {v} :
+                        ( /\ cand \notin staleActiveVMIs
+                          /\ podPhase[cand] = "Running"
+                          /\ podOwner[cand] = "unknown"
+                          /\ ~vmiObserved[cand]
+                          /\ ~(vmGen > 0 /\ podGen[cand] > vmGen) )
+                        => ( /\ (IF podGen[cand] = 0 THEN vmGen ELSE podGen[cand]) <= fa.gen
+                             /\ ~(podTime[cand] > 0 /\ fa.time > 0 /\ podTime[cand] > fa.time)
+                             /\ ~(activeVMI = cand /\ IsActiveVMITrustworthyIn(vmUID, vmGen, vmDesiredIP, activeVMI, staleActiveVMIs, vmiObserved, vmiPhase, vmiOwner, vmiGen, vmiIP, podPhase, podOwner, podGen, podIP))
+                             /\ ~(vmDesiredIP # "none" /\ fa.ip # vmDesiredIP /\ podIP[cand] = vmDesiredIP)
+                             /\ podSeq[cand] <= uidSeq ) )
 
 ====
