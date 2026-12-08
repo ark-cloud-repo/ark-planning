@@ -60,6 +60,22 @@ jobs:
           everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_post_settle_restart_example.ndjson CherryPickRestore.tla
           everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_rollback_restart_example.ndjson CherryPickRestore.tla
           everystate -workers auto -config InformerRuntimeOwnership.cfg InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_01_same_gen_replacement_launcher_first.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_02_deferred_disproved.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_03_r3_recreate_unverified_high_gen.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_04_r3_launcher_before_vmi_cold_historical.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_05_vm_callback_stale_and_fatal.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_06_pending_vmi_confirms_ownership.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_07_name_reuse_distinct_uid_no_false_deferral.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_08_pending_vmi_earlier_than_launcher_confirms_ownership.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_09_pending_vmi_with_ip_earlier_than_launcher_confirms.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_10_pending_vmi_foreign_owner_earlier_than_launcher_flushes.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_11_confirmed_vmi_reused_name_cold_historical_vmi_suppressed.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_12_confirmed_vmi_reused_name_cold_historical_pod_suppressed.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_13_unknown_active_uid_cold_vmi_emits_degraded.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_14_unknown_active_uid_cold_pod_emits_degraded.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_15_first_vmi_running_before_launcher_gen2.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_16_first_vmi_running_before_launcher_gen1_failed.ndjson InformerRuntimeOwnership.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
