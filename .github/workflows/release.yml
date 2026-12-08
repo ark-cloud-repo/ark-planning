@@ -59,6 +59,12 @@ jobs:
           everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_reg_inversion_example.ndjson CherryPickRestore.tla
           everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_post_settle_restart_example.ndjson CherryPickRestore.tla
           everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_rollback_restart_example.ndjson CherryPickRestore.tla
+          everystate -workers auto -config InformerRuntimeOwnership.cfg InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_01_same_gen_replacement_launcher_first.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_02_deferred_disproved.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_03_r3_recreate_unverified_high_gen.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_04_r3_launcher_before_vmi_cold_historical.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_05_vm_callback_stale_and_fatal.ndjson InformerRuntimeOwnership.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
