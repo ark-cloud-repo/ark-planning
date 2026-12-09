@@ -83,6 +83,12 @@ jobs:
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_21_same_uid_running_vmi_gen_bump_launcher_then_vmi_failed.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_22_same_uid_running_vmi_gen_bump_cold_pod_and_vmi_then_pod_failed.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_23_same_uid_running_vmi_gen_bump_to_gen3.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_24_first_vmi_bucket2_same_uid_running_gen_bump_healthy.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_25_replacement_v2_split_same_uid_running_gen_bump_healthy.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_26_replacement_v2_bucket2_same_uid_gen_bump_failed.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_27_replacement_v2_running_before_launcher_gen3.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_28_replacement_v2_running_before_launcher_gen3_failed.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson InformerRuntimeOwnership.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
