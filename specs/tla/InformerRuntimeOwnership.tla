@@ -107,6 +107,41 @@ SingleSlotU1IP1Domain ==
     /\ vmiOwner["v1"] \in {"unknown", "u1"}
     /\ podOwner["v1"] \in {"unknown", "u1"}
 
+TwoSlotU1IP1Domain ==
+    /\ vmPresent
+    /\ ~vmDeleted
+    /\ vmUID = "u1"
+    /\ vmDesiredIP = "ip1"
+    /\ ~HasIP2Now
+    /\ ~SlotUsed("v3")
+    /\ vmiOwner["v1"] \in {"unknown", "u1"}
+    /\ podOwner["v1"] \in {"unknown", "u1"}
+    /\ vmiOwner["v2"] \in {"unknown", "u1"}
+    /\ podOwner["v2"] \in {"unknown", "u1"}
+
+CleanRetiredV1 ==
+    /\ TwoSlotU1IP1Domain
+    /\ ~emittedFatalVM
+    /\ SlotRetired("v1")
+    /\ vmiObserved["v1"]
+    /\ everActiveVMI["v1"]
+    /\ vmiOwner["v1"] = "u1"
+    /\ (podSeq["v1"] > 0 =>
+           /\ vmiPhase["v1"] = "Deleted"
+           /\ podPhase["v1"] = "Deleted"
+           /\ vmiSeq["v1"] = 1
+           /\ podSeq["v1"] = 2
+           /\ vmiTime["v1"] = 1
+           /\ podGen["v1"] = vmiGen["v1"])
+
+ActiveU1IP1SlotDomain(v) ==
+    \/ (v = "v1" /\ SingleSlotU1IP1Domain /\ ~emittedFatalVM)
+    \/ (v = "v2" /\ CleanRetiredV1)
+
+V1RetiredBothUsed ==
+    /\ CleanRetiredV1
+    /\ podSeq["v1"] > 0
+
 CanSplitTime(v) ==
     /\ v \in {"v1", "v2"}
     /\ vmPresent
@@ -114,7 +149,7 @@ CanSplitTime(v) ==
     /\ vmUID = "u1"
     /\ vmDesiredIP = "ip1"
     /\ (\/ (vmGen \in {1, 2} /\ vmMaxGen \in {1, 2})
-        \/ (v = "v1" /\ vmGen = 3 /\ vmMaxGen = 3 /\ ~SlotUsed("v2")))
+        \/ (vmGen = 3 /\ vmMaxGen = 3 /\ ActiveU1IP1SlotDomain(v)))
     /\ ~HasIP2Now
     /\ ~SlotUsed("v3")
     /\ (v = "v2" => vmiTime["v1"] <= 1)
@@ -625,7 +660,7 @@ VMUpsert(inUID, inGen, inDesiredIP, fatalStatus) ==
     /\ (inUID = "u2" => (inGen = 2 /\ inDesiredIP = "ip1" /\ ~SlotUsed("v3")))
     /\ (inGen = 3 =>
            /\ inDesiredIP = "ip1"
-           /\ (vmUID = "none" \/ (inUID = "u1" /\ SingleSlotU1IP1Domain)))
+           /\ (vmUID = "none" \/ (inUID = "u1" /\ (SingleSlotU1IP1Domain \/ CleanRetiredV1))))
     /\ inUID \in OwnerUIDs
     /\ inGen \in Gens
     /\ inDesiredIP \in IPs
@@ -713,15 +748,14 @@ VMDelete ==
 
 VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
     LET inPlaceGenBump ==
-            /\ v = "v1"
-            /\ SingleSlotU1IP1Domain
+            /\ ActiveU1IP1SlotDomain(v)
             /\ vmiObserved[v]
             /\ vmiPhase[v] = "Running"
             /\ inPhase = "Running"
             /\ vmiOwner[v] = "u1"
             /\ inOwner = "u1"
             /\ inIP = vmiIP[v]
-            /\ vmiTime[v] = 1
+            /\ vmiTime[v] \in TimeBuckets
             /\ inTime = vmiTime[v]
             /\ vmiGen[v] > 0
             /\ inGen > vmiGen[v]
@@ -736,7 +770,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            /\ vmPresent
            /\ ~vmDeleted
            /\ vmUID = "u1"
-           /\ (inGen <= 2 \/ (v = "v1" /\ CanSplitTime("v1") /\ inGen = 3 /\ inOwner = "u1"))
+           /\ (inGen <= 2 \/ (CanSplitTime(v) /\ inGen = 3 /\ inOwner = "u1"))
            /\ (\A x \in VMIs \ {v} : vmiPhase[x] # "Pending")
            /\ (podSeq[v] = 0 =>
                   /\ inIP = "none"
@@ -760,10 +794,8 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
                   \/ (podGen[v] < inGen
                       /\ (\/ (vmiObserved[v] /\ (inGen = vmiGen[v] \/ inPlaceGenBump))
                           \/ (~vmiObserved[v]
-                              /\ v = "v1"
-                              /\ SingleSlotU1IP1Domain
+                              /\ ActiveU1IP1SlotDomain(v)
                               /\ inOwner = "u1"
-                              /\ inTime = 1
                               /\ inGen <= vmGen
                               /\ inPhase \in {"Running", "Failed"}))))
            /\ (podOwner[v] # "unknown" => inOwner = podOwner[v]))
@@ -810,7 +842,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
               THEN (nextSeq < MaxSeq /\ (nextSeq < maxThreeSeq \/ podSeq[v] > 0))
               ELSE IF threeSlotColdV3Mode \/ threeSlotColdV1Mode
               THEN nextSeq < 3
-              ELSE IF V1SplitActive /\ v = "v2" /\ inGen = vmGen
+              ELSE IF ((V1SplitActive /\ inGen = vmGen) \/ (V1RetiredBothUsed /\ inOwner = "u1" /\ inGen <= vmGen)) /\ v = "v2"
               THEN (nextSeq < 3 \/ (nextSeq = 3 /\ podSeq["v2"] > 0))
               ELSE (nextSeq < 2 \/ (nextSeq = 2 /\ v = "v2" /\ podSeq["v2"] > 0)))
        /\ (vmiIP[v] = "none" /\ podSeq[v] = 0 /\ inIP # "none" =>
@@ -831,7 +863,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            /\ (HasIP2Now => (inOwner = "u1" /\ inGen <= 2))
            /\ (inTime = 2 =>
                   \/ (v = "v3" /\ (\E x \in VMIs \ {v} : vmiTime[x] = 1 \/ podTime[x] = 1))
-                  \/ (v = "v2" /\ vmiTime["v1"] = 1 /\ CanSplitTime("v2"))
+                  \/ (v = "v2" /\ ((vmiTime["v1"] = 1 /\ CanSplitTime("v2")) \/ (ActiveU1IP1SlotDomain("v2") /\ (vmiTime["v1"] = 2 \/ podTime["v1"] = 2))))
                   \/ (\A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2)))
     /\ (~vmiObserved[v] /\ podSeq[v] > 0 /\ HasIP2Now => inOwner = "u1")
     /\ LET allocSeq == (vmiSeq[v] = 0)
@@ -1035,11 +1067,10 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            /\ (inGen > 0 =>
                   \/ inGen = vmiGen[v]
                   \/ (inGen < vmiGen[v]
-                      /\ v = "v1"
+                      /\ v \in {"v1", "v2"}
                       /\ vmiOwner[v] = "u1"
-                      /\ vmiTime[v] = 1
                       /\ (podSeq[v] > 0
-                          \/ (SingleSlotU1IP1Domain
+                          \/ (ActiveU1IP1SlotDomain(v)
                               /\ vmiGen[v] <= vmGen
                               /\ vmiPhase[v] \in {"Running", "Failed"})))))
     /\ (~vmiObserved[v] => inOwner = "unknown")
@@ -1095,11 +1126,11 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
               THEN nextSeq < maxThreeSeq
               ELSE IF threeSlotColdV3Mode \/ threeSlotColdV1Mode
               THEN nextSeq < 3
-              ELSE IF V1SplitActive /\ v = "v2" /\ inGen \in {0, vmGen}
+              ELSE IF ((V1SplitActive /\ inGen \in {0, vmGen}) \/ (V1RetiredBothUsed /\ inGen <= vmGen)) /\ v = "v2"
               THEN (nextSeq < 3 \/ (nextSeq = 3 /\ vmiObserved["v2"]))
               ELSE IF preThreeSlotV2
               THEN nextSeq < 3
-              ELSE nextSeq < 2)
+              ELSE (nextSeq < 2 \/ (nextSeq = 2 /\ v = "v2" /\ vmiObserved["v2"] /\ vmiOwner["v2"] = "u1" /\ CleanRetiredV1)))
     /\ (podSeq[v] = 0 /\ vmUID = "none" => nextSeq = 0)
     /\ (vmiPhase[v] \in InactivePhases /\ podPhase[v] = "Absent" => inPhase \in TerminalPhases)
     /\ ((inGen = 3 \/ inGen = 0) => inIP = "ip1")
@@ -1114,7 +1145,7 @@ LauncherPodUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            /\ ((HighOrForeignNow \/ ~HasIP1Now) => inIP = "ip1")
            /\ (inTime = 2 =>
                   \/ (v = "v3" /\ (\E x \in VMIs \ {v} : vmiTime[x] = 1 \/ podTime[x] = 1))
-                  \/ (v = "v2" /\ vmiTime["v1"] = 1 /\ CanSplitTime("v2"))
+                  \/ (v = "v2" /\ ((vmiTime["v1"] = 1 /\ CanSplitTime("v2")) \/ (ActiveU1IP1SlotDomain("v2") /\ (vmiTime["v1"] = 2 \/ podTime["v1"] = 2))))
                   \/ (\A x \in VMIs \ {v} : vmiTime[x] # 2 /\ podTime[x] # 2)))
     /\ LET allocSeq == (podSeq[v] = 0)
            curSeq == IF allocSeq THEN nextSeq + 1 ELSE podSeq[v]
