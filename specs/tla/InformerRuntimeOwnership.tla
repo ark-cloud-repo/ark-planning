@@ -132,7 +132,7 @@ CleanRetiredV1 ==
            /\ vmiSeq["v1"] = 1
            /\ podSeq["v1"] = 2
            /\ vmiTime["v1"] = 1
-           /\ podGen["v1"] = vmiGen["v1"])
+           /\ podGen["v1"] <= vmiGen["v1"])
 
 ActiveU1IP1SlotDomain(v) ==
     \/ (v = "v1" /\ SingleSlotU1IP1Domain /\ ~emittedFatalVM)

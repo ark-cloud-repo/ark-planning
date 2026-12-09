@@ -88,11 +88,11 @@ Each trace file is newline-delimited JSON (`pkg/trace.Observation`), one JSON ob
    - Consequently, when a replacement launcher pod arrives `Running` first (`owner = "unknown"`) and defers an old VMI failure, the parent VMI arriving `"Pending"` with `owner = vmUID` immediately confirms ownership on the live replacement runtime and clears `pendingFailures` without emitting `DEGRADED/Failed` (`informer_06`, `informer_08`, `informer_09`). Conversely, if `"Pending"` reveals `owner != vmUID` (or `owner == "unknown"`), `vmiObserved[v]` becomes `true`, `CandidatePodDefersFailureIn` ceases to hold, and `pendingFailures` flushes to `DEGRADED/Failed` (`informer_10`).
 3. **Separate Parent VMI vs Child Launcher Pod `creationTimestamp` (`vmiTime[v] <= podTime[v]` Across Generations `1..3`):**
    - KubeVirt creates the parent `VirtualMachineInstance` at `t0` **before** its child `virt-launcher` Pod at `t1 >= t0`, regardless of whether the VMI callback arrives first (e.g. `v1` `Running` at `t0`, then `pod-1` `Running` at `t1 = t0 + 1s` in `informer_15`–`informer_18`, or replacement `v2` `Running` at `t0`, then `pod-2` `Running` at `t1` at `vmGen = 3` in `informer_27`–`informer_28`) or the Pod callback arrives first (e.g. `pod-1` `Running` at `t1 = t0 + 1s`, then `v1` `Pending -> Running` at `t0` at `vmGen = 3` in `informer_19`; `pod-2` `Running` at `t1`, then `v2` `Pending -> Running` at `t0` at `vmGen = 3` in `informer_29`; or `pod-2` `Running` at `t1`, then `v2` `Pending` at `t0` in `informer_08`–`informer_10`).
-   - `CanSplitTime(v)` enables `vmiTime[v] = 1 < podTime[v] = 2` symmetrically for **both** `v \in {"v1", "v2"}` across `vmGen \in {1, 2, 3}` (`vmMaxGen = 3` with `ActiveU1IP1SlotDomain(v)`: `v = "v1"` before `v2` is used, and replacement `v = "v2"` once `SlotRetired("v1")` holds), including `"Pending"`, `"Running"`, subsequent `"Failed"` / `Delete` callbacks, and bucket-2 (`vmiTime["v2"] = 2, podTime["v2"] = 2`) replacement transitions, while `TypeOK` enforces `\A v \in VMIs : (vmiObserved[v] /\ podSeq[v] > 0) => vmiTime[v] <= podTime[v]`.
+   - `CanSplitTime(v)` enables `vmiTime[v] = 1 < podTime[v] = 2` symmetrically for **both** `v \in {"v1", "v2"}` across `vmGen \in {1, 2, 3}` (`vmMaxGen = 3` with `ActiveU1IP1SlotDomain(v)`: `v = "v1"` before `v2` is used, and replacement `v = "v2"` once `CleanRetiredV1` holds, including `podGen["v1"] <= vmiGen["v1"]` after a same-UID `v1` generation bump and `v1`/launcher deletion in either order), including `"Pending"`, `"Running"`, subsequent `"Failed"` / `Delete` callbacks, and bucket-2 (`vmiTime["v2"] = 2, podTime["v2"] = 2`) replacement transitions, while `TypeOK` enforces `\A v \in VMIs : (vmiObserved[v] /\ podSeq[v] > 0) => vmiTime[v] <= podTime[v]`.
    - Do **not** alter or equalize VMI/Pod timestamps in `pkg/k8s/informer_trace.go`: `canonTime` faithfully maps `t0 <= baseTime -> 1` and `t1.After(baseTime) -> 2`.
 4. **KubeVirt v1.4.0 Same-UID `Running` VMI In-Place Generation Update (`inPlaceGenBump` & `podGen[v] <= vmiGen[v]` Across `v1`/`v2` & Time Buckets `{1, 2}`):**
-   - In KubeVirt v1.4.0 (`pkg/virt-controller/watch/vm/vm.go#L1393-L1432`), when `VirtualMachine.metadata.generation` bumps (e.g. `1 -> 2`, `1 -> 3`, or `2 -> 3`) without a VMI template change, `virt-controller` updates the generation annotation (`vm.kubevirt.io/generation` / `kubevirt.io/vm-generation`) in-place on the **same already-`Running` VMI UID** (`vmiPhase[v] = "Running" -> "Running"`, `vmiGen[v] = 1 -> 2 -> 3`), while its existing `virt-launcher` Pod retains its creation-time generation annotation (`podGen[v] = 1`, matching `pkg/k8s/informer_vmi_handlers.go:143` which backfills `pod.vmGen` only when `pod.vmGen == 0`).
-   - Both `VMIUpsert` and `LauncherPodUpsert` allow `podGen[v] <= vmiGen[v]` symmetrically across `v \in {"v1", "v2"}` (both first VMI `v1` and replacement VMI `v2` after `SlotRetired("v1")`) and across **both** timestamp buckets `vmiTime[v] \in {1, 2}` (both equal-bucket `podTime[v] = vmiTime[v]` and split `vmiTime[v] = 1 < podTime[v] = 2`), covering in-place `Running -> Running` bumps (`informer_20`, `informer_23`–`informer_26`), subsequent launcher `Failed` and VMI `Failed` callbacks in either order (`informer_21`, `informer_22`, `informer_26`), and cold arrival of an existing lower-gen launcher pod before or after its parent VMI has bumped (`informer_22`).
+   - In KubeVirt v1.4.0 (`pkg/virt-controller/watch/vm/vm.go#L1393-L1432`), when `VirtualMachine.metadata.generation` bumps (e.g. `1 -> 2`, `1 -> 3`, or `2 -> 3`) without a VMI template change, `virt-controller` updates the generation annotation (`vm.kubevirt.io/generation` / `kubevirt.io/vm-generation`) in-place on the **same already-`Running` VMI UID** (`vmiPhase[v] = "Running" -> "Running"`, `vmiGen[v] = 1 -> 2 -> 3`), while its existing `virt-launcher` Pod retains its creation-time generation annotation (`podGen[v] = 1`, matching `pkg/k8s/informer_vmi_handlers.go:74` which backfills `pod.vmGen` only when `pod.vmGen == 0`).
+   - Both `VMIUpsert` and `LauncherPodUpsert` allow `podGen[v] <= vmiGen[v]` symmetrically across `v \in {"v1", "v2"}` (both first VMI `v1` and replacement VMI `v2` after `SlotRetired("v1")`), `CleanRetiredV1` preserves `podGen["v1"] <= vmiGen["v1"]` after `v1` and its creation-gen launcher pod are deleted in either order (`LauncherPodDelete -> VMIDelete` or `VMIDelete -> LauncherPodDelete`) before a gen-3 replacement `v2` starts (`informer_30`, `informer_31`), and across **both** timestamp buckets `vmiTime[v] \in {1, 2}` (both equal-bucket `podTime[v] = vmiTime[v]` and split `vmiTime[v] = 1 < podTime[v] = 2`), covering in-place `Running -> Running` bumps (`informer_20`, `informer_23`–`informer_26`, `informer_30`, `informer_31`), subsequent launcher `Failed` and VMI `Failed` callbacks in either order (`informer_21`, `informer_22`, `informer_26`, `informer_31`), and cold arrival of an existing lower-gen launcher pod before or after its parent VMI has bumped (`informer_22`).
 5. **Preserved `"Pending"` vs `"Running"` Semantic Distinction:**
    - `summarizeVMRuntimeLocked` keeps aggregate status `WORKLOAD_STATUS_PROVISIONING` until at least one VMI is `"Running"`.
    - A `"Pending"` VMI does **not** satisfy `Running`-only IP-healthy checks (`entryHealthyDesired` in `VMIEntrySupersedesIn`, `UnobservedPodSupersededByRunningVMIIn`, or `StepFalseDegraded` VMI-only branch).
@@ -160,7 +160,7 @@ To record real Kubernetes / unit-test objects into bounded constants cleanly acr
 
 ---
 
-## 6. Critical Go `ClusterSyncer` Requirements (`r3`–`r10`)
+## 6. Critical Go `ClusterSyncer` Requirements (`r3`–`r11`)
 
 ### 6.1 UID-Isolated Runtime Ordering & Active History (`r5` Fix)
 1. **`firstActiveRuntimeSeq` (`pkg/k8s/informer_state.go`):**
@@ -186,9 +186,9 @@ Standard KubeVirt v1.4.0 `VirtualMachine.status` has **no** `vmiUID`, `activeVmi
 3. **Unknown Active UID Must Emit `DEGRADED/Failed` (`UnknownActiveUIDNeverSuppressesColdFailure`):**
    When a standard KubeVirt v1.4.0 VM is at `metadata.generation = 2` (e.g. template updated while `gen = 1` VMI is still the active instance, or informer starts at `vmGen = 2` before any `gen >= 2` VMI exists) and no `gen >= 2` owned VMI has been observed (`!hasConfirmedCurrentGenVMI`) and no live replacement supersedes or defers the failure, the first `Failed` callback from the `gen = 1` VMI (`informer_13`) or `gen = 1` `virt-launcher` Pod (`informer_14`) **must** emit `WORKLOAD_STATUS_DEGRADED` / `"Failed"`.
 
-### 6.4 KubeVirt v1.4.0 Same-UID `Running` VMI Generation Update & Lock-Ordered Trace Recording (`r9`–`r10` Fix)
-1. **Same-UID `Running` VMI Generation Bump Across `v1`/`v2` & Time Buckets `{1, 2}` (`informer_20`–`informer_26`):**
-   Keep `onVMIUpsert` updating `rt.vmiMetaByKey[vmiKey].vmGen` and `rt.vmis[vmiKey].vmGen` in-place while backfilling `pod.vmGen` only when `pod.vmGen == 0`, and include Go `everystate conform` cases covering first VMI `v1` at bucket `1` and bucket `2` (`t1 > baseTime`), replacement VMI `v2` after `v1` deletion (both split `vmiTime=1, podTime=2` and bucket-2 `vmiTime=2, podTime=2`, with or without launcher observation), multi-step/coalesced bumps (`1 -> 2`, `1 -> 3`, `2 -> 3`), and subsequent `Failed` callbacks from the creation-gen launcher pod and bumped VMI.
+### 6.4 KubeVirt v1.4.0 Same-UID `Running` VMI Generation Update, Retired `CleanRetiredV1` Restart & Lock-Ordered Trace Recording (`r9`–`r11` Fix)
+1. **Same-UID `Running` VMI Generation Bump Across `v1`/`v2`, Retired `CleanRetiredV1` (`podGen["v1"] <= vmiGen["v1"]`) & Time Buckets `{1, 2}` (`informer_20`–`informer_26`, `informer_30`–`informer_31`):**
+   Keep `onVMIUpsert` (`pkg/k8s/informer_vmi_handlers.go:74`) updating `rt.vmiMetaByKey[vmiKey].vmGen` and `rt.vmis[vmiKey].vmGen` in-place while backfilling `pod.vmGen` only when `pod.vmGen == 0`, and include Go `everystate conform` cases covering first VMI `v1` at bucket `1` and bucket `2` (`t1 > baseTime`), retired bumped `v1` (`podGen["v1"] = 1 <= vmiGen["v1"] = 2`, deleted with its launcher pod in either order) followed by gen-3 replacement `v2` + launcher + failure at bucket `2` (`informer_30`, `informer_31`), replacement VMI `v2` after `v1` deletion (both split `vmiTime=1, podTime=2` and bucket-2 `vmiTime=2, podTime=2`, with or without launcher observation), multi-step/coalesced bumps (`1 -> 2`, `1 -> 3`, `2 -> 3`), and subsequent `Failed` callbacks from the creation-gen launcher pod and bumped VMI.
 2. **State-Commit-Ordered Trace Serialization:**
    Enqueue or write `trace.Observation` inside the same `s.mu` critical section (or via a FIFO queue appended while holding `s.mu`) so concurrent `onVMUpsert`, `onVMIUpsert`, and `onLauncherPodUpsert` callbacks never invert NDJSON file line order relative to `s.mu` state transitions.
 
@@ -196,7 +196,7 @@ Standard KubeVirt v1.4.0 `VirtualMachine.status` has **no** `vmiUID`, `activeVmi
 
 ## 7. Canonical Trace Suite & Verification Commands
 
-*All canonical traces below live under `traces/informer_NN_*.ndjson` relative to `specs/tla/`.*
+*Note: When copied into `ark-planning/specs/tla/traces/`, `trace_NN_*.ndjson` maps 1:1 to `informer_NN_*.ndjson`.*
 
 | Trace File | Scenario Verified |
 |---|---|
@@ -229,6 +229,8 @@ Standard KubeVirt v1.4.0 `VirtualMachine.status` has **no** `vmiUID`, `activeVmi
 | `traces/informer_27_replacement_v2_running_before_launcher_gen3.ndjson` | Gen-3 (`vmGen=3`) `v1` deleted -> replacement VMI `v2` observed `Running` at `t0` (`vmiTime["v2"]=1`) followed 1s later by child `pod-2` `Running` at `t1` (`podTime["v2"]=2`, `CanSplitTime("v2")`) without `DEGRADED/Failed` |
 | `traces/informer_28_replacement_v2_running_before_launcher_gen3_failed.ndjson` | Gen-3 (`vmGen=3`) `v1` deleted -> replacement VMI `v2` `Running` (`vmiTime["v2"]=1`) + child `pod-2` `Running` (`podTime["v2"]=2`), followed by `v2` VMI & `pod-2` `Failed` emitting `DEGRADED/Failed` |
 | `traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson` | Gen-3 (`vmGen=3`) `v1` deleted -> replacement child `pod-2` arrives `Running` FIRST at `t1` (`podTime["v2"]=2`) before parent VMI `v2` at `t0` (`vmiTime["v2"]=1`) `"Pending" -> "Running"` backfilling `podOwner["v2"]="u1"` without `DEGRADED/Failed` |
+| `traces/informer_30_retired_v1_same_uid_gen_bump_restart_v2_gen3.ndjson` | VM/`v1`/`pod-1` `Running` at `gen=1` (`t=1`) -> VM bumps `1 -> 2` + same-UID `v1` bumps `1 -> 2` while `pod-1` retains creation `podGen["v1"]=1` -> `LauncherPodDelete("v1")` & `VMIDelete("v1")` (`CleanRetiredV1` with `podGen["v1"] <= vmiGen["v1"]`) -> VM bumps to `gen=3` -> replacement `v2` and `pod-2` arrive `Running` at `gen=3`, bucket `2` (`vmiTime["v2"]=2, podTime["v2"]=2`) without `DEGRADED/Failed` |
+| `traces/informer_31_retired_v1_same_uid_gen_bump_vmi_first_delete_v2_gen3_failed.ndjson` | Split-timestamp `v1` (`vmiTime["v1"]=1`) + `pod-1` (`podTime["v1"]=2`) at `gen=1` -> same-UID `v1` bump `1 -> 2` (`podGen["v1"]=1 < vmiGen["v1"]=2`) -> reverse delete order `VMIDelete("v1")` then `LauncherPodDelete("v1")` -> VM bumps to `gen=3` -> replacement `v2` + `pod-2` `Running` at `gen=3`, bucket `2` -> `v2` & `pod-2` `Failed` emitting `DEGRADED/Failed` |
 
 ```bash
 bunx everystate@0.4.6 -workers auto -config InformerRuntimeOwnership.cfg InformerRuntimeOwnership.tla
@@ -260,7 +262,9 @@ for f in traces/informer_01_same_gen_replacement_launcher_first.ndjson \
          traces/informer_26_replacement_v2_bucket2_same_uid_gen_bump_failed.ndjson \
          traces/informer_27_replacement_v2_running_before_launcher_gen3.ndjson \
          traces/informer_28_replacement_v2_running_before_launcher_gen3_failed.ndjson \
-         traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson; do
+         traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson \
+         traces/informer_30_retired_v1_same_uid_gen_bump_restart_v2_gen3.ndjson \
+         traces/informer_31_retired_v1_same_uid_gen_bump_vmi_first_delete_v2_gen3_failed.ndjson; do
   bunx everystate@0.4.6 conform -config InformerRuntimeOwnership.cfg -trace "$f" InformerRuntimeOwnership.tla
 done
 ```
