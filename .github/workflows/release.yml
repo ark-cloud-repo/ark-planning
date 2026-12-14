@@ -91,6 +91,9 @@ jobs:
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_30_retired_v1_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_31_retired_v1_same_uid_gen_bump_vmi_first_delete_v2_gen3_failed.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_32_retired_v1_bucket2_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_33_retired_v1_pod_first_bucket1_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
+          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_34_retired_v1_pod_first_bucket2_same_uid_gen_bump_restart_v2_gen3_failed.ndjson InformerRuntimeOwnership.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
