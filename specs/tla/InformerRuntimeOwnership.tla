@@ -129,9 +129,9 @@ CleanRetiredV1 ==
     /\ (podSeq["v1"] > 0 =>
            /\ vmiPhase["v1"] = "Deleted"
            /\ podPhase["v1"] = "Deleted"
-           /\ vmiSeq["v1"] = 1
-           /\ podSeq["v1"] = 2
-           /\ vmiTime["v1"] = 1
+           /\ {vmiSeq["v1"], podSeq["v1"]} = {1, 2}
+           /\ vmiTime["v1"] \in {1, 2}
+           /\ vmiTime["v1"] <= podTime["v1"]
            /\ podGen["v1"] <= vmiGen["v1"])
 
 ActiveU1IP1SlotDomain(v) ==
@@ -770,7 +770,7 @@ VMIUpsert(v, inOwner, inGen, inIP, inTime, inPhase) ==
            /\ vmPresent
            /\ ~vmDeleted
            /\ vmUID = "u1"
-           /\ (inGen <= 2 \/ (CanSplitTime(v) /\ inGen = 3 /\ inOwner = "u1"))
+           /\ (inGen <= 2 \/ ((CanSplitTime(v) \/ (vmGen = 3 /\ vmMaxGen = 3 /\ ActiveU1IP1SlotDomain(v))) /\ inGen = 3 /\ inOwner = "u1"))
            /\ (\A x \in VMIs \ {v} : vmiPhase[x] # "Pending")
            /\ (podSeq[v] = 0 =>
                   /\ inIP = "none"
