@@ -102,6 +102,13 @@ jobs:
           everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_05_keyless_normal_and_restart.ndjson TLSMigration.tla
           everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_06_keyless_cleanup_crash_and_retry.ndjson TLSMigration.tla
           everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_07_keyless_target_cakey_conflict.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_08_full_multifile_target_conflict_preserves_both.ndjson TLSMigration.tla
+          everystate -workers auto -config UploadPackBudget.cfg UploadPackBudget.tla
+          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_01_slot_busy_and_retry.ndjson UploadPackBudget.tla
+          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_02_concurrent_budget_reject_and_retry.ndjson UploadPackBudget.tla
+          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson UploadPackBudget.tla
+          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson UploadPackBudget.tla
+          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson UploadPackBudget.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
