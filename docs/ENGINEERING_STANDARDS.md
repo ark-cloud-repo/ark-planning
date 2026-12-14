@@ -37,6 +37,7 @@ Reference: [`github.com/mattzcarey/everystate`](https://github.com/mattzcarey/ev
 - `specs/tla/GitOpsWatchdog.tla` — 3-Stage Defense, IP reservation lock, Create vs. Update Watchdog rollback, merge-conflict-free tree restore.
 - `specs/tla/NodeUpgrade.tla` — Multi-node live migration vs. single-node user confirmation, sequential VM ACPI shutdown, pod quiesce, Talos A/B reboot & auto-rollback.
 - `specs/tla/BootstrapDAG.tla` — Sylva-style strict stage ordering and selective reconciliation guarantees.
+- `specs/tla/TLSMigration.tla` — Crash-safe Full (4-file) and Keyless (3-file) legacy TLS migration with target conflict preservation and post-verify cleanup.
 
 ---
 

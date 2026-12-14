@@ -94,6 +94,14 @@ jobs:
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_32_retired_v1_bucket2_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_33_retired_v1_pod_first_bucket1_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
           everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_34_retired_v1_pod_first_bucket2_same_uid_gen_bump_restart_v2_gen3_failed.ndjson InformerRuntimeOwnership.tla
+          everystate -workers auto -config TLSMigration.cfg TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_01_full_normal_and_restart.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_02_full_copy_crash_and_retry.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_03_full_cleanup_crash_and_retry.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_04_full_conflict_preserves_both.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_05_keyless_normal_and_restart.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_06_keyless_cleanup_crash_and_retry.ndjson TLSMigration.tla
+          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_07_keyless_target_cakey_conflict.ndjson TLSMigration.tla
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
