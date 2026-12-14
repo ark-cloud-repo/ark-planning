@@ -52,6 +52,11 @@ Critical user journeys combine goal-driven natural language agent steps (`agent.
 4. Single-Node Safe Upgrade confirmation gate and sequenced step visualization.
 5. On-Demand floating Console overlay lifecycle (`>_ Console` open/close, no persistent dock).
 
+### Pinned `e2e` Package Compatibility Matrix
+- **Approved compatibility tuple (`ark-web-console`):** `e2e: "0.25.0"`, `@e2e-dev/core: "0.25.0"`, and `@e2e-dev/web: "0.17.0"` (exact versions with no `^`, pinned in `package.json`, locked via `bun.lock`, and installed with `bun install --frozen-lockfile`).
+- `@e2e-dev/web` publishes on its own independent `0.17.x` version line whose `peerDependencies` require `e2e >=0.25.0 <1` and `@e2e-dev/core >=0.25.0 <1`.
+- Release-gate tests must use deterministic locators/assertions (`--strict-cache`, zero `agent.assert`/`agent.waitFor`/`agent.extract` calls); package upgrades happen in their own dedicated PR.
+
 ---
 
 ## 4. Contract-First Multi-Repo Protocol (`ark-proto`)
