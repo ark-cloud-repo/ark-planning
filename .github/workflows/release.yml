@@ -109,6 +109,102 @@ jobs:
           everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson UploadPackBudget.tla
           everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson UploadPackBudget.tla
           everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson UploadPackBudget.tla
+          node -e "$(cat <<'EOF'
+          const fs = require("fs");
+          const load = (name) => fs.readFileSync(`traces/${name}`, "utf8").trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+          const check = (name, steps, forbidden = [], wantFinal = null) => {
+            const obs = load(name);
+            let idx = 0;
+            for (let i = 0; i < obs.length; i++) {
+              const cur = obs[i].state;
+              const prev = i > 0 ? obs[i - 1].state : null;
+              const act = obs[i].action || "";
+              const req = Array.isArray(obs[i].params) && obs[i].params.length > 0 ? obs[i].params[0] : "";
+              if (act) {
+                for (const [fa, fr] of forbidden) {
+                  if (act === fa && req === fr) throw new Error(`${name}: forbidden ${fa}(${fr}) at line ${i + 1}`);
+                }
+                if (idx < steps.length) {
+                  const s = steps[idx];
+                  if (act === s.a && req === s.r && (!s.p || s.p(prev, cur))) idx++;
+                }
+              }
+            }
+            if (idx !== steps.length) throw new Error(`${name}: missing step #${idx} ${steps[idx].a}(${steps[idx].r})`);
+            if (wantFinal) {
+              const last = obs[obs.length - 1].state;
+              for (const [k, v] of Object.entries(wantFinal)) {
+                if (last.phase[k] !== v) throw new Error(`${name}: final phase[${k}]=${last.phase[k]}, want ${v}`);
+              }
+            }
+          };
+          for (const r of ["r1", "r2"]) {
+            check("uploadpack_01_slot_busy_and_retry.ndjson", [
+              { a: "AcquireSlot", r }, { a: "ReserveUnit", r }, { a: "StartStreaming", r },
+              { a: "BeginCloseDone", r }, { a: "ReleaseBudget", r }, { a: "ReleaseSlot", r },
+            ]);
+          }
+          check("uploadpack_01_slot_busy_and_retry.ndjson", [
+            { a: "RejectSlotBusy", r: "r3", p: (_, c) => c.slotsUsed === 2 && c.hasSlot.r1 && c.hasSlot.r2 && c.held.r3 === 0 && c.phase.r3 === "RejectedBusy" },
+            { a: "Retry", r: "r3" }, { a: "AcquireSlot", r: "r3" },
+            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
+            { a: "StartStreaming", r: "r3" }, { a: "BeginCloseDone", r: "r3" },
+            { a: "ReleaseBudget", r: "r3" }, { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
+          ], [], { r1: "Done", r2: "Done", r3: "Done" });
+          check("uploadpack_02_concurrent_budget_reject_and_retry.ndjson", [
+            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
+            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 1 && c.budgetUsed === 3 },
+            { a: "BudgetRejected", r: "r2", p: (_, c) => c.held.r2 === 1 && c.phase.r2 === "Closing" && c.outcome.r2 === "RejectedBudget" },
+            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 },
+            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "RejectedBudget" },
+            { a: "Retry", r: "r2" }, { a: "AcquireSlot", r: "r2" },
+            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 2 },
+            { a: "BeginCloseDone", r: "r2" }, { a: "ReleaseBudget", r: "r2" },
+            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "Done" },
+          ], [], { r1: "Done", r2: "Done", r3: "Idle" });
+          check("uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson", [
+            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
+            { a: "StartStreaming", r: "r1" },
+            { a: "AcquireSlot", r: "r2" },
+            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 1 && c.budgetUsed === 3 && c.phase.r2 === "Reserving" },
+            { a: "BeginCloseCancel", r: "r2", p: (p, c) => p && p.phase.r2 === "Reserving" && c.held.r2 === 1 && c.phase.r2 === "Closing" && c.outcome.r2 === "Canceled" },
+            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 && c.budgetUsed === 2 && c.budgetRelCount.r2 === 1 },
+            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "Canceled" && c.slotRelCount.r2 === 1 && c.slotsUsed === 1 },
+            { a: "AcquireSlot", r: "r3" },
+            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
+            { a: "BeginCloseDone", r: "r3" }, { a: "ReleaseBudget", r: "r3" },
+            { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
+            { a: "BeginCloseDone", r: "r1" }, { a: "ReleaseBudget", r: "r1" },
+            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Done" },
+          ], [["BudgetRejected", "r2"]], { r1: "Done", r2: "Canceled", r3: "Done" });
+          check("uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson", [
+            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
+            { a: "StartStreaming", r: "r1" },
+            { a: "BeginCloseWriteFail", r: "r1", p: (_, c) => c.held.r1 === 2 },
+            { a: "ReleaseBudget", r: "r1", p: (_, c) => c.held.r1 === 0 },
+            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "FailedWrite" },
+            { a: "Retry", r: "r1" }, { a: "AcquireSlot", r: "r1" },
+            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
+            { a: "BeginCloseDone", r: "r1" }, { a: "ReleaseBudget", r: "r1" },
+            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Done" },
+          ], [], { r1: "Done", r2: "Idle", r3: "Idle" });
+          check("uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson", [
+            { a: "AcquireSlot", r: "r1" },
+            { a: "BeginCloseCancel", r: "r1", p: (p, c) => p && p.phase.r1 === "HoldingSlot" && c.held.r1 === 0 },
+            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Canceled" },
+            { a: "AcquireSlot", r: "r2" },
+            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 2 },
+            { a: "StartStreaming", r: "r2" },
+            { a: "BeginCloseWriteFail", r: "r2", p: (_, c) => c.held.r2 === 2 },
+            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 },
+            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "FailedWrite" },
+            { a: "AcquireSlot", r: "r3" },
+            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
+            { a: "StartStreaming", r: "r3" }, { a: "BeginCloseDone", r: "r3" },
+            { a: "ReleaseBudget", r: "r3" }, { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
+          ], [], { r1: "Canceled", r2: "FailedWrite", r3: "Done" });
+          EOF
+          )"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
