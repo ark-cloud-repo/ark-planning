@@ -39,6 +39,7 @@ Reference: [`github.com/mattzcarey/everystate`](https://github.com/mattzcarey/ev
 - `specs/tla/BootstrapDAG.tla` — Sylva-style strict stage ordering and selective reconciliation guarantees.
 - `specs/tla/TLSMigration.tla` — Crash-safe Full (4-file) and Keyless (3-file) legacy TLS migration with target conflict preservation and post-verify cleanup.
 - `specs/tla/UploadPackBudget.tla` — Bounded concurrent `git-upload-pack` slot semaphore and shared snapshot byte budget with LIFO release, cancellation, and I/O deadline recovery.
+- `specs/tla/TLSBootstrapSync.tla` — Crash-safe self-bootstrap persistence order, unconditional PVC sync before publish, OutDir preflight conflict isolation, and external keyless CA preservation.
 
 ---
 
