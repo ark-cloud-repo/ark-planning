@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "everystateVersion": "0.4.6",
+  "suites": [
+    {
+      "id": "gitops-watchdog",
+      "tla": "GitOpsWatchdog.tla",
+      "cfg": "GitOpsWatchdog.cfg",
+      "traces": []
+    },
+    {
+      "id": "node-upgrade",
+      "tla": "NodeUpgrade.tla",
+      "cfg": "NodeUpgrade.cfg",
+      "traces": []
+    },
+    {
+      "id": "node-upgrade-multi",
+      "tla": "NodeUpgrade.tla",
+      "cfg": "NodeUpgradeMulti.cfg",
+      "traces": []
+    },
+    {
+      "id": "bootstrap-dag",
+      "tla": "BootstrapDAG.tla",
+      "cfg": "BootstrapDAG.cfg",
+      "traces": []
+    },
+    {
+      "id": "staged-transaction",
+      "tla": "StagedTransaction.tla",
+      "cfg": "StagedTransaction.cfg",
+      "traces": [
+        "traces/staged_example.ndjson",
+        "traces/staged_deferred_release_example.ndjson",
+        "traces/staged_partial_supersede_restart_example.ndjson",
+        "traces/staged_update_delete_reg_inversion_example.ndjson"
+      ]
+    },
+    {
+      "id": "staged-transaction-overlap-3ip",
+      "tla": "StagedTransaction.tla",
+      "cfg": "StagedTransactionOverlap3IP.cfg",
+      "traces": [
+        "traces/staged_overlap_out_of_order_3ip_example.ndjson",
+        "traces/staged_overlap_3ip_reg_inversion_example.ndjson",
+        "traces/staged_overlap_3ip_post_settle_restart_example.ndjson",
+        "traces/staged_overlap_3ip_rollback_restart_example.ndjson"
+      ]
+    },
+    {
+      "id": "staged-transaction-3tx",
+      "tla": "StagedTransaction.tla",
+      "cfg": "StagedTransaction3Tx.cfg",
+      "traces": [
+        "traces/staged_partial_settle_recreate_3tx_example.ndjson"
+      ]
+    },
+    {
+      "id": "cherrypick-restore",
+      "tla": "CherryPickRestore.tla",
+      "cfg": "CherryPickRestore.cfg",
+      "traces": [
+        "traces/cherrypick_example.ndjson",
+        "traces/cherrypick_deferred_release_example.ndjson",
+        "traces/cherrypick_overlap_commit_example.ndjson"
+      ]
+    },
+    {
+      "id": "cherrypick-restore-overlap-3ip",
+      "tla": "CherryPickRestore.tla",
+      "cfg": "CherryPickRestoreOverlap3IP.cfg",
+      "traces": [
+        "traces/cherrypick_overlap_3ip_example.ndjson",
+        "traces/cherrypick_overlap_3ip_reg_inversion_example.ndjson",
+        "traces/cherrypick_overlap_3ip_post_settle_restart_example.ndjson",
+        "traces/cherrypick_overlap_3ip_rollback_restart_example.ndjson"
+      ]
+    },
+    {
+      "id": "informer-runtime-ownership",
+      "tla": "InformerRuntimeOwnership.tla",
+      "cfg": "InformerRuntimeOwnership.cfg",
+      "traces": [
+        "traces/informer_01_same_gen_replacement_launcher_first.ndjson",
+        "traces/informer_02_deferred_disproved.ndjson",
+        "traces/informer_03_r3_recreate_unverified_high_gen.ndjson",
+        "traces/informer_04_r3_launcher_before_vmi_cold_historical.ndjson",
+        "traces/informer_05_vm_callback_stale_and_fatal.ndjson",
+        "traces/informer_06_pending_vmi_confirms_ownership.ndjson",
+        "traces/informer_07_name_reuse_distinct_uid_no_false_deferral.ndjson",
+        "traces/informer_08_pending_vmi_earlier_than_launcher_confirms_ownership.ndjson",
+        "traces/informer_09_pending_vmi_with_ip_earlier_than_launcher_confirms.ndjson",
+        "traces/informer_10_pending_vmi_foreign_owner_earlier_than_launcher_flushes.ndjson",
+        "traces/informer_11_confirmed_vmi_reused_name_cold_historical_vmi_suppressed.ndjson",
+        "traces/informer_12_confirmed_vmi_reused_name_cold_historical_pod_suppressed.ndjson",
+        "traces/informer_13_unknown_active_uid_cold_vmi_emits_degraded.ndjson",
+        "traces/informer_14_unknown_active_uid_cold_pod_emits_degraded.ndjson",
+        "traces/informer_15_first_vmi_running_before_launcher_gen2.ndjson",
+        "traces/informer_16_first_vmi_running_before_launcher_gen1_failed.ndjson",
+        "traces/informer_17_first_vmi_running_before_launcher_gen3.ndjson",
+        "traces/informer_18_first_vmi_running_before_launcher_gen3_failed.ndjson",
+        "traces/informer_19_first_launcher_before_vmi_gen3.ndjson",
+        "traces/informer_20_same_uid_running_vmi_gen_bump_healthy.ndjson",
+        "traces/informer_21_same_uid_running_vmi_gen_bump_launcher_then_vmi_failed.ndjson",
+        "traces/informer_22_same_uid_running_vmi_gen_bump_cold_pod_and_vmi_then_pod_failed.ndjson",
+        "traces/informer_23_same_uid_running_vmi_gen_bump_to_gen3.ndjson",
+        "traces/informer_24_first_vmi_bucket2_same_uid_running_gen_bump_healthy.ndjson",
+        "traces/informer_25_replacement_v2_split_same_uid_running_gen_bump_healthy.ndjson",
+        "traces/informer_26_replacement_v2_bucket2_same_uid_gen_bump_failed.ndjson",
+        "traces/informer_27_replacement_v2_running_before_launcher_gen3.ndjson",
+        "traces/informer_28_replacement_v2_running_before_launcher_gen3_failed.ndjson",
+        "traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson",
+        "traces/informer_30_retired_v1_same_uid_gen_bump_restart_v2_gen3.ndjson",
+        "traces/informer_31_retired_v1_same_uid_gen_bump_vmi_first_delete_v2_gen3_failed.ndjson",
+        "traces/informer_32_retired_v1_bucket2_same_uid_gen_bump_restart_v2_gen3.ndjson",
+        "traces/informer_33_retired_v1_pod_first_bucket1_same_uid_gen_bump_restart_v2_gen3.ndjson",
+        "traces/informer_34_retired_v1_pod_first_bucket2_same_uid_gen_bump_restart_v2_gen3_failed.ndjson"
+      ]
+    },
+    {
+      "id": "tls-migration",
+      "tla": "TLSMigration.tla",
+      "cfg": "TLSMigration.cfg",
+      "traces": [
+        "traces/tlsmigration_01_full_normal_and_restart.ndjson",
+        "traces/tlsmigration_02_full_copy_crash_and_retry.ndjson",
+        "traces/tlsmigration_03_full_cleanup_crash_and_retry.ndjson",
+        "traces/tlsmigration_04_full_conflict_preserves_both.ndjson",
+        "traces/tlsmigration_05_keyless_normal_and_restart.ndjson",
+        "traces/tlsmigration_06_keyless_cleanup_crash_and_retry.ndjson",
+        "traces/tlsmigration_07_keyless_target_cakey_conflict.ndjson",
+        "traces/tlsmigration_08_full_multifile_target_conflict_preserves_both.ndjson"
+      ]
+    },
+    {
+      "id": "upload-pack-budget",
+      "tla": "UploadPackBudget.tla",
+      "cfg": "UploadPackBudget.cfg",
+      "traces": [
+        "traces/uploadpack_01_slot_busy_and_retry.ndjson",
+        "traces/uploadpack_02_concurrent_budget_reject_and_retry.ndjson",
+        "traces/uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson",
+        "traces/uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson",
+        "traces/uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/uploadpack.mjs"
+    },
+    {
+      "id": "tls-bootstrap-sync",
+      "tla": "TLSBootstrapSync.tla",
+      "cfg": "TLSBootstrapSync.cfg",
+      "traces": [
+        "traces/tlsboot_01_fresh_normal_and_ip_change.ndjson",
+        "traces/tlsboot_02_crash_after_cakey_and_recover_ip_change.ndjson",
+        "traces/tlsboot_03_crash_after_cacrt_and_recover_ip_change.ndjson",
+        "traces/tlsboot_04_crash_after_tlscrt_and_recover_ip_change.ndjson",
+        "traces/tlsboot_05_sync_failure_retry_blocks_publish_until_synced.ndjson",
+        "traces/tlsboot_06_external_keyless_preserved_and_valid_replacement.ndjson",
+        "traces/tlsboot_07_outdir_conflict_blocks_before_pvc_and_recovers.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/tlsboot.mjs"
+    }
+  ]
+}
