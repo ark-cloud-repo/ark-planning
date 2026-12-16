@@ -14,10 +14,52 @@ on:
         default: v0.1.0
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  verify-and-release:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      has_suites: ${{ steps.plan.outputs.has_suites }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      everystate_version: ${{ steps.plan.outputs.everystate_version }}
+      mode: ${{ steps.plan.outputs.mode }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - name: Checkout ark-planning
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run TLA+ CI planner unit tests
+        run: node scripts/tla/test.mjs
+
+      - name: Compute TLA+ verification plan
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            node scripts/tla/plan.mjs --event "$EVENT_NAME" --base "origin/${BASE_REF}" --github-output "$GITHUB_OUTPUT"
+          else
+            node scripts/tla/plan.mjs --event "$EVENT_NAME" --github-output "$GITHUB_OUTPUT"
+          fi
+
+  verify-tla:
+    name: Verify TLA+ (${{ matrix.suite.id }})
+    needs: [plan]
+    if: ${{ needs.plan.outputs.has_suites == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout ark-planning
@@ -29,446 +71,81 @@ jobs:
           node-version: "22"
 
       - name: Install everystate
-        run: npm install -g everystate@0.4.6
-
-      - name: Run exhaustive TLA+ model checking and trace conformance
-        working-directory: specs/tla
+        env:
+          EVERYSTATE_VERSION: ${{ needs.plan.outputs.everystate_version }}
         run: |
-          everystate -workers auto -config GitOpsWatchdog.cfg GitOpsWatchdog.tla
-          everystate -workers auto -config NodeUpgrade.cfg NodeUpgrade.tla
-          everystate -workers auto -config NodeUpgradeMulti.cfg NodeUpgrade.tla
-          everystate -workers auto -config BootstrapDAG.cfg BootstrapDAG.tla
-          everystate -workers auto -config StagedTransaction.cfg StagedTransaction.tla
-          everystate -workers auto -config StagedTransactionOverlap3IP.cfg StagedTransaction.tla
-          everystate -workers auto -config StagedTransaction3Tx.cfg StagedTransaction.tla
-          everystate conform -config StagedTransaction.cfg -trace traces/staged_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransaction.cfg -trace traces/staged_deferred_release_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransaction.cfg -trace traces/staged_partial_supersede_restart_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransaction.cfg -trace traces/staged_update_delete_reg_inversion_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_out_of_order_3ip_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_reg_inversion_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_post_settle_restart_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransactionOverlap3IP.cfg -trace traces/staged_overlap_3ip_rollback_restart_example.ndjson StagedTransaction.tla
-          everystate conform -config StagedTransaction3Tx.cfg -trace traces/staged_partial_settle_recreate_3tx_example.ndjson StagedTransaction.tla
-          everystate -workers auto -config CherryPickRestore.cfg CherryPickRestore.tla
-          everystate -workers auto -config CherryPickRestoreOverlap3IP.cfg CherryPickRestore.tla
-          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_deferred_release_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestore.cfg -trace traces/cherrypick_overlap_commit_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_reg_inversion_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_post_settle_restart_example.ndjson CherryPickRestore.tla
-          everystate conform -config CherryPickRestoreOverlap3IP.cfg -trace traces/cherrypick_overlap_3ip_rollback_restart_example.ndjson CherryPickRestore.tla
-          everystate -workers auto -config InformerRuntimeOwnership.cfg InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_01_same_gen_replacement_launcher_first.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_02_deferred_disproved.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_03_r3_recreate_unverified_high_gen.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_04_r3_launcher_before_vmi_cold_historical.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_05_vm_callback_stale_and_fatal.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_06_pending_vmi_confirms_ownership.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_07_name_reuse_distinct_uid_no_false_deferral.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_08_pending_vmi_earlier_than_launcher_confirms_ownership.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_09_pending_vmi_with_ip_earlier_than_launcher_confirms.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_10_pending_vmi_foreign_owner_earlier_than_launcher_flushes.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_11_confirmed_vmi_reused_name_cold_historical_vmi_suppressed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_12_confirmed_vmi_reused_name_cold_historical_pod_suppressed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_13_unknown_active_uid_cold_vmi_emits_degraded.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_14_unknown_active_uid_cold_pod_emits_degraded.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_15_first_vmi_running_before_launcher_gen2.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_16_first_vmi_running_before_launcher_gen1_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_17_first_vmi_running_before_launcher_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_18_first_vmi_running_before_launcher_gen3_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_19_first_launcher_before_vmi_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_20_same_uid_running_vmi_gen_bump_healthy.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_21_same_uid_running_vmi_gen_bump_launcher_then_vmi_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_22_same_uid_running_vmi_gen_bump_cold_pod_and_vmi_then_pod_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_23_same_uid_running_vmi_gen_bump_to_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_24_first_vmi_bucket2_same_uid_running_gen_bump_healthy.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_25_replacement_v2_split_same_uid_running_gen_bump_healthy.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_26_replacement_v2_bucket2_same_uid_gen_bump_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_27_replacement_v2_running_before_launcher_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_28_replacement_v2_running_before_launcher_gen3_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_29_replacement_v2_launcher_before_vmi_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_30_retired_v1_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_31_retired_v1_same_uid_gen_bump_vmi_first_delete_v2_gen3_failed.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_32_retired_v1_bucket2_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_33_retired_v1_pod_first_bucket1_same_uid_gen_bump_restart_v2_gen3.ndjson InformerRuntimeOwnership.tla
-          everystate conform -config InformerRuntimeOwnership.cfg -trace traces/informer_34_retired_v1_pod_first_bucket2_same_uid_gen_bump_restart_v2_gen3_failed.ndjson InformerRuntimeOwnership.tla
-          everystate -workers auto -config TLSMigration.cfg TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_01_full_normal_and_restart.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_02_full_copy_crash_and_retry.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_03_full_cleanup_crash_and_retry.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_04_full_conflict_preserves_both.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_05_keyless_normal_and_restart.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_06_keyless_cleanup_crash_and_retry.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_07_keyless_target_cakey_conflict.ndjson TLSMigration.tla
-          everystate conform -config TLSMigration.cfg -trace traces/tlsmigration_08_full_multifile_target_conflict_preserves_both.ndjson TLSMigration.tla
-          everystate -workers auto -config UploadPackBudget.cfg UploadPackBudget.tla
-          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_01_slot_busy_and_retry.ndjson UploadPackBudget.tla
-          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_02_concurrent_budget_reject_and_retry.ndjson UploadPackBudget.tla
-          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson UploadPackBudget.tla
-          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson UploadPackBudget.tla
-          everystate conform -config UploadPackBudget.cfg -trace traces/uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson UploadPackBudget.tla
-          everystate -workers auto -config TLSBootstrapSync.cfg TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_01_fresh_normal_and_ip_change.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_02_crash_after_cakey_and_recover_ip_change.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_03_crash_after_cacrt_and_recover_ip_change.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_04_crash_after_tlscrt_and_recover_ip_change.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_05_sync_failure_retry_blocks_publish_until_synced.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_06_external_keyless_preserved_and_valid_replacement.ndjson TLSBootstrapSync.tla
-          everystate conform -config TLSBootstrapSync.cfg -trace traces/tlsboot_07_outdir_conflict_blocks_before_pvc_and_recovers.ndjson TLSBootstrapSync.tla
-          everystate -workers auto -config FluxWebhookRefresh.cfg FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_01_late_response_reordering.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_02_path_rotation_404_single_retry.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_03_double_404_failure.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_04_dual_path_failure_redacted.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_05_core_only_skip.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_06_primary_slow_fail_secondary_ok.ndjson FluxWebhookRefresh.tla
-          everystate conform -config FluxWebhookRefresh.cfg -trace traces/flux_07_static_webhook_redaction_dual_path.ndjson FluxWebhookRefresh.tla
-          node -e "$(cat <<'EOF'
-          const fs = require("fs");
-          const load = (name) => fs.readFileSync(`traces/${name}`, "utf8").trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
-          const check = (name, steps, forbidden = [], wantFinal = null) => {
-            const obs = load(name);
-            let idx = 0;
-            for (let i = 0; i < obs.length; i++) {
-              const cur = obs[i].state;
-              const prev = i > 0 ? obs[i - 1].state : null;
-              const act = obs[i].action || "";
-              const req = Array.isArray(obs[i].params) && obs[i].params.length > 0 ? obs[i].params[0] : "";
-              if (act) {
-                for (const [fa, fr] of forbidden) {
-                  if (act === fa && req === fr) throw new Error(`${name}: forbidden ${fa}(${fr}) at line ${i + 1}`);
-                }
-                if (idx < steps.length) {
-                  const s = steps[idx];
-                  if (act === s.a && req === s.r && (!s.p || s.p(prev, cur))) idx++;
-                }
-              }
-            }
-            if (idx !== steps.length) throw new Error(`${name}: missing step #${idx} ${steps[idx].a}(${steps[idx].r})`);
-            if (wantFinal) {
-              const last = obs[obs.length - 1].state;
-              for (const [k, v] of Object.entries(wantFinal)) {
-                if (last.phase[k] !== v) throw new Error(`${name}: final phase[${k}]=${last.phase[k]}, want ${v}`);
-              }
-            }
-          };
-          for (const r of ["r1", "r2"]) {
-            check("uploadpack_01_slot_busy_and_retry.ndjson", [
-              { a: "AcquireSlot", r }, { a: "ReserveUnit", r }, { a: "StartStreaming", r },
-              { a: "BeginCloseDone", r }, { a: "ReleaseBudget", r }, { a: "ReleaseSlot", r },
-            ]);
-          }
-          check("uploadpack_01_slot_busy_and_retry.ndjson", [
-            { a: "RejectSlotBusy", r: "r3", p: (_, c) => c.slotsUsed === 2 && c.hasSlot.r1 && c.hasSlot.r2 && c.held.r3 === 0 && c.phase.r3 === "RejectedBusy" },
-            { a: "Retry", r: "r3" }, { a: "AcquireSlot", r: "r3" },
-            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
-            { a: "StartStreaming", r: "r3" }, { a: "BeginCloseDone", r: "r3" },
-            { a: "ReleaseBudget", r: "r3" }, { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
-          ], [], { r1: "Done", r2: "Done", r3: "Done" });
-          check("uploadpack_02_concurrent_budget_reject_and_retry.ndjson", [
-            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
-            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 1 && c.budgetUsed === 3 },
-            { a: "BudgetRejected", r: "r2", p: (_, c) => c.held.r2 === 1 && c.phase.r2 === "Closing" && c.outcome.r2 === "RejectedBudget" },
-            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 },
-            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "RejectedBudget" },
-            { a: "Retry", r: "r2" }, { a: "AcquireSlot", r: "r2" },
-            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 2 },
-            { a: "BeginCloseDone", r: "r2" }, { a: "ReleaseBudget", r: "r2" },
-            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "Done" },
-          ], [], { r1: "Done", r2: "Done", r3: "Idle" });
-          check("uploadpack_03_concurrent_cancel_inflight_frees_slot_and_budget.ndjson", [
-            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
-            { a: "StartStreaming", r: "r1" },
-            { a: "AcquireSlot", r: "r2" },
-            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 1 && c.budgetUsed === 3 && c.phase.r2 === "Reserving" },
-            { a: "BeginCloseCancel", r: "r2", p: (p, c) => p && p.phase.r2 === "Reserving" && c.held.r2 === 1 && c.phase.r2 === "Closing" && c.outcome.r2 === "Canceled" },
-            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 && c.budgetUsed === 2 && c.budgetRelCount.r2 === 1 },
-            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "Canceled" && c.slotRelCount.r2 === 1 && c.slotsUsed === 1 },
-            { a: "AcquireSlot", r: "r3" },
-            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
-            { a: "BeginCloseDone", r: "r3" }, { a: "ReleaseBudget", r: "r3" },
-            { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
-            { a: "BeginCloseDone", r: "r1" }, { a: "ReleaseBudget", r: "r1" },
-            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Done" },
-          ], [["BudgetRejected", "r2"]], { r1: "Done", r2: "Canceled", r3: "Done" });
-          check("uploadpack_04_write_failure_releases_budget_and_slot_then_retry.ndjson", [
-            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
-            { a: "StartStreaming", r: "r1" },
-            { a: "BeginCloseWriteFail", r: "r1", p: (_, c) => c.held.r1 === 2 },
-            { a: "ReleaseBudget", r: "r1", p: (_, c) => c.held.r1 === 0 },
-            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "FailedWrite" },
-            { a: "Retry", r: "r1" }, { a: "AcquireSlot", r: "r1" },
-            { a: "ReserveUnit", r: "r1", p: (_, c) => c.held.r1 === 2 },
-            { a: "BeginCloseDone", r: "r1" }, { a: "ReleaseBudget", r: "r1" },
-            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Done" },
-          ], [], { r1: "Done", r2: "Idle", r3: "Idle" });
-          check("uploadpack_05_stalled_io_deadline_releases_and_recovers.ndjson", [
-            { a: "AcquireSlot", r: "r1" },
-            { a: "BeginCloseCancel", r: "r1", p: (p, c) => p && p.phase.r1 === "HoldingSlot" && c.held.r1 === 0 },
-            { a: "ReleaseSlot", r: "r1", p: (_, c) => c.phase.r1 === "Canceled" },
-            { a: "AcquireSlot", r: "r2" },
-            { a: "ReserveUnit", r: "r2", p: (_, c) => c.held.r2 === 2 },
-            { a: "StartStreaming", r: "r2" },
-            { a: "BeginCloseWriteFail", r: "r2", p: (_, c) => c.held.r2 === 2 },
-            { a: "ReleaseBudget", r: "r2", p: (_, c) => c.held.r2 === 0 },
-            { a: "ReleaseSlot", r: "r2", p: (_, c) => c.phase.r2 === "FailedWrite" },
-            { a: "AcquireSlot", r: "r3" },
-            { a: "ReserveUnit", r: "r3", p: (_, c) => c.held.r3 === 1 },
-            { a: "StartStreaming", r: "r3" }, { a: "BeginCloseDone", r: "r3" },
-            { a: "ReleaseBudget", r: "r3" }, { a: "ReleaseSlot", r: "r3", p: (_, c) => c.phase.r3 === "Done" },
-          ], [], { r1: "Canceled", r2: "FailedWrite", r3: "Done" });
-          EOF
-          )"
-          node -e "$(cat <<'EOF'
-          const fs = require("fs");
-          const load = (name) => fs.readFileSync(`traces/${name}`, "utf8").trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
-          const checkBoot = (name, steps, forbidden = [], wantFinal = null) => {
-            const obs = load(name);
-            let idx = 0;
-            for (let i = 0; i < obs.length; i++) {
-              const cur = obs[i].state;
-              const prev = i > 0 ? obs[i - 1].state : null;
-              const act = obs[i].action || "";
-              if (act) {
-                for (const fa of forbidden) {
-                  if (act === fa) throw new Error(`${name}: forbidden ${fa} at line ${i + 1}`);
-                }
-                if (idx < steps.length) {
-                  const s = steps[idx];
-                  if (act === s.a && (!s.p || s.p(prev, cur))) idx++;
-                }
-              }
-            }
-            if (idx !== steps.length) throw new Error(`${name}: missing step #${idx} ${steps[idx].a}`);
-            if (wantFinal) {
-              const last = obs[obs.length - 1].state;
-              for (const [k, v] of Object.entries(wantFinal)) {
-                if (last[k] !== v) throw new Error(`${name}: final ${k}=${last[k]}, want ${v}`);
-              }
-            }
-          };
-          checkBoot("tlsboot_01_fresh_normal_and_ip_change.ndjson", [
-            { a: "PreflightPass" },
-            { a: "WriteSelfCAKey", p: (_, c) => c.pvc.ca_key === "Self" && c.pvc.ca_crt === "Absent" },
-            { a: "SyncAfterCAKey", p: (_, c) => c.caKeyDurable && c.pvcSynced },
-            { a: "WriteSelfCACrt", p: (_, c) => c.pvc.ca_crt === "Self" && c.pvc.ca_key === "Self" && c.prevCAKeyDurable },
-            { a: "SyncAfterCACrt", p: (_, c) => c.caCrtDurable && c.pvcSynced },
-            { a: "WriteSelfLeafCrt", p: (_, c) => c.leafPhase === "CrtOnly" && c.prevCACrtDurable },
-            { a: "WriteSelfLeafKey", p: (_, c) => c.leafPhase === "PairValid" },
-            { a: "SyncAndVerifyPVC", p: (_, c) => c.phase === "PVCSynced" && c.pvcSynced },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.fluxCA === "Self" && c.prevPhase === "PVCSynced" && c.prevPVCSynced && c.outLeafGen === 1 },
-            { a: "IdempotentRestart" },
-            { a: "PublishOutAndFlux" },
-            { a: "RotateNodeIP" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.ipRotations === 1 && c.outPublished === "Self" && c.outLeafGen === 2 && c.prevOutLeafGen === 1 && c.prevPhase === "PVCSynced" && c.prevPVCSynced },
-          ], ["SyncPVCFail", "DetectOutConflict", "RejectExternalWithoutValidSecret"], { phase: "Published", outPublished: "Self", fluxCA: "Self" });
-          checkBoot("tlsboot_02_crash_after_cakey_and_recover_ip_change.ndjson", [
-            { a: "WriteSelfCAKey", p: (_, c) => c.pvc.ca_key === "Self" && c.pvc.ca_crt === "Absent" && c.pvc.tls_crt === "Absent" && c.pvc.tls_key === "Absent" },
-            { a: "SyncAfterCAKey", p: (_, c) => c.caKeyDurable && c.pvcSynced && c.pvc.ca_crt === "Absent" },
-            { a: "CrashAndRestart", p: (p, c) => p && p.caKeyDurable && !p.caCrtDurable && p.pvc.ca_key === "Self" && p.pvc.ca_crt === "Absent" && p.pvc.tls_crt === "Absent" && p.pvc.tls_key === "Absent" && c.phase === "Idle" && c.pvc.ca_key === "Self" && c.pvc.ca_crt === "Absent" && c.pvc.tls_crt === "Absent" && c.pvc.tls_key === "Absent" && c.outPublished === "None" && c.outLeafGen === 0 },
-            { a: "SyncAfterCAKey" },
-            { a: "WriteSelfCACrt", p: (_, c) => c.prevCAKeyDurable },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.outLeafGen === 1 },
-            { a: "RotateNodeIP" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.ipRotations === 1 && c.outLeafGen === 2 },
-          ], [], { phase: "Published", outPublished: "Self" });
-          checkBoot("tlsboot_03_crash_after_cacrt_and_recover_ip_change.ndjson", [
-            { a: "WriteSelfCACrt", p: (_, c) => c.pvc.ca_crt === "Self" && c.pvc.tls_crt === "Absent" && c.pvc.tls_key === "Absent" && c.prevCAKeyDurable },
-            { a: "SyncAfterCACrt", p: (_, c) => c.caCrtDurable && c.pvcSynced && c.pvc.tls_crt === "Absent" && c.pvc.tls_key === "Absent" },
-            { a: "CrashAndRestart", p: (p, c) => p && p.caCrtDurable && p.pvc.ca_key === "Self" && p.pvc.ca_crt === "Self" && p.pvc.tls_crt === "Absent" && p.pvc.tls_key === "Absent" && c.phase === "Idle" && c.leafPhase === "None" && c.pvc.ca_key === "Self" && c.pvc.ca_crt === "Self" && c.pvc.tls_crt === "Absent" && c.pvc.tls_key === "Absent" && c.outPublished === "None" && c.outLeafGen === 0 },
-            { a: "SyncAfterCACrt" },
-            { a: "WriteSelfLeafCrt", p: (_, c) => c.prevCACrtDurable },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.outLeafGen === 1 },
-            { a: "RotateNodeIP" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.ipRotations === 1 && c.outLeafGen === 2 },
-          ], [], { phase: "Published", outPublished: "Self" });
-          checkBoot("tlsboot_04_crash_after_tlscrt_and_recover_ip_change.ndjson", [
-            { a: "WriteSelfLeafCrt", p: (_, c) => c.leafPhase === "CrtOnly" && c.pvc.tls_crt === "Self" && c.pvc.tls_key === "Absent" && c.prevCACrtDurable },
-            { a: "CrashAndRestart", p: (p, c) => p && p.leafPhase === "CrtOnly" && p.pvc.ca_key === "Self" && p.pvc.ca_crt === "Self" && p.pvc.tls_crt === "Self" && p.pvc.tls_key === "Absent" && c.phase === "Idle" && c.leafPhase === "Stale" && c.pvc.tls_crt === "Self" && c.pvc.tls_key === "Absent" && c.outPublished === "None" && c.outLeafGen === 0 },
-            { a: "SyncAfterCACrt" },
-            { a: "WriteSelfLeafCrt", p: (_, c) => c.prevCACrtDurable },
-            { a: "WriteSelfLeafKey" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.outLeafGen === 1 },
-            { a: "RotateNodeIP" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.ipRotations === 1 && c.outLeafGen === 2 },
-          ], [], { phase: "Published", outPublished: "Self" });
-          checkBoot("tlsboot_05_sync_failure_retry_blocks_publish_until_synced.ndjson", [
-            { a: "WriteSelfLeafKey" },
-            { a: "SyncPVCFail", p: (_, c) => c.phase === "FailedSync" && !c.pvcSynced && c.outPublished === "None" && c.outLeafGen === 0 && c.fluxCA === "None" },
-            { a: "CrashAndRestart" },
-            { a: "PreflightPass" },
-            { a: "SyncPVCFail", p: (_, c) => c.phase === "FailedSync" && !c.pvcSynced && c.outPublished === "None" && c.outLeafGen === 0 && c.fluxCA === "None" },
-            { a: "CrashAndRestart" },
-            { a: "SyncAndVerifyPVC", p: (_, c) => c.pvcSynced },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.outLeafGen === 1 && c.prevPhase === "PVCSynced" },
-          ], [], { phase: "Published", outPublished: "Self" });
-          checkBoot("tlsboot_06_external_keyless_preserved_and_valid_replacement.ndjson", [
-            { a: "RejectExternalWithoutValidSecret", p: (_, c) => c.phase === "FailedPreserved" && c.pvc.ca_crt === "ExtA" && c.pvc.ca_key === "Absent" && c.outPublished === "None" },
-            { a: "SwitchSecret" },
-            { a: "RejectExternalWithoutValidSecret", p: (_, c) => c.phase === "FailedPreserved" && c.pvc.ca_crt === "ExtA" && c.pvc.ca_key === "Absent" && c.outPublished === "None" },
-            { a: "SwitchSecret" },
-            { a: "WriteExtBCACrt", p: (_, c) => c.pvc.ca_crt === "ExtB" && c.pvc.ca_key === "Absent" },
-            { a: "SyncAfterExtBCACrt" },
-            { a: "WriteExtBLeafCrt", p: (_, c) => c.prevCACrtDurable },
-            { a: "WriteExtBLeafKey" },
-            { a: "SyncAndVerifyPVC" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "ExtB" && c.fluxCA === "ExtB" && c.pvc.ca_key === "Absent" && c.outLeafGen === 2 && c.prevPhase === "PVCSynced" },
-          ], ["WriteSelfCAKey", "WriteSelfCACrt"], { phase: "Published", outPublished: "ExtB", fluxCA: "ExtB" });
-          checkBoot("tlsboot_07_outdir_conflict_blocks_before_pvc_and_recovers.ndjson", [
-            { a: "PublishOutAndFlux", p: (_, c) => c.outPublished === "Self" && c.outLeafGen === 1 },
-            { a: "RotateNodeIP", p: (_, c) => c.outConflict && c.leafPhase === "Stale" },
-            { a: "DetectOutConflict", p: (p, c) => c.phase === "FailedConflict" && c.outPublished === "Self" && c.outLeafGen === 1 && JSON.stringify(c.pvc) === JSON.stringify(p.pvc) },
-            { a: "ClearOutConflict", p: (_, c) => !c.outConflict },
-            { a: "SyncAfterCACrt" },
-            { a: "PublishOutAndFlux", p: (_, c) => c.ipRotations === 1 && c.outPublished === "Self" && c.outLeafGen === 2 && c.prevOutLeafGen === 1 && c.prevPhase === "PVCSynced" },
-          ], [], { phase: "Published", outPublished: "Self" });
-          console.log("ALL_BOOT_TRACE_CHECKS_OK");
-          EOF
-          )"
-          node -e "$(cat <<'EOF'
-          const fs = require("fs");
-          const load = (name) => fs.readFileSync(`traces/${name}`, "utf8").trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
-          const secrets = new Set(["raw_url_static", "raw_url_h1", "raw_url_h2"]);
-          const checkFlux = (name, steps, forbidden = [], wantFinal = null) => {
-            const obs = load(name);
-            let idx = 0;
-            for (let i = 0; i < obs.length; i++) {
-              const cur = obs[i].state;
-              const prev = i > 0 ? obs[i - 1].state : null;
-              for (const k of ["c1", "c2"]) {
-                if (secrets.has(cur.lastPriErr[k]) || secrets.has(cur.lastSecErr[k]) || secrets.has(cur.warnToken[k]) || secrets.has(cur.errToken[k])) {
-                  throw new Error(`${name}: secret token leaked at line ${i + 1} for ${k}`);
-                }
-              }
-              const act = obs[i].action || "";
-              const params = Array.isArray(obs[i].params) ? obs[i].params : [];
-              if (act) {
-                for (const f of forbidden) {
-                  const pMatch = f.params === undefined || JSON.stringify(params) === JSON.stringify(f.params);
-                  if (act === f.a && pMatch) throw new Error(`${name}: forbidden ${act}(${JSON.stringify(params)}) at line ${i + 1}`);
-                }
-                if (idx < steps.length) {
-                  const s = steps[idx];
-                  const pMatch = s.params === undefined || JSON.stringify(params) === JSON.stringify(s.params);
-                  if (act === s.a && pMatch && (!s.p || s.p(prev, cur))) idx++;
-                }
-              }
-            }
-            if (idx !== steps.length) throw new Error(`${name}: missing step #${idx} ${steps[idx].a}(${JSON.stringify(steps[idx].params)})`);
-            if (wantFinal) {
-              const last = obs[obs.length - 1].state;
-              for (const [k, v] of Object.entries(wantFinal)) {
-                const actual = JSON.stringify(last[k]);
-                const expected = JSON.stringify(v);
-                if (actual !== expected) throw new Error(`${name}: final ${k}=${actual}, want ${expected}`);
-              }
-            }
-          };
-          checkFlux("flux_01_late_response_reordering.ndjson", [
-            { a: "StartTenantNotify", params: ["c1"] },
-            { a: "PrimaryPatchOK", params: ["c1"], p: (_, c) => c.patchCount.c1 === 2 },
-            { a: "BeginGet", params: ["c1"] },
-            { a: "StartTenantNotify", params: ["c2"] },
-            { a: "PrimaryPatchOK", params: ["c2"], p: (_, c) => c.patchCount.c2 === 2 },
-            { a: "BeginGet", params: ["c2"] },
-            { a: "RotateReceiver", p: (_, c) => c.k8sPath === "h2" },
-            { a: "CompleteGetStore", params: ["c2", "h2"], p: (_, c) => c.cachedPath === "h2" && c.cacheGen === 1 && c.everCachedH2 === true },
-            { a: "WebhookPostOK", params: ["c2"] },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "ok" && c.warning.c2 === "none" },
-            { a: "CompleteGetStale", params: ["c1", "h1"], p: (_, c) => c.cachedPath === "h2" && c.cacheGen === 1 },
-            { a: "WebhookPost404First", params: ["c1"], p: (_, c) => c.post404Count.c1 === 1 },
-            { a: "RefreshReuseCache", params: ["c1"], p: (_, c) => c.getCount.c1 === 1 && c.refreshCount.c1 === 1 && c.usedPath.c1 === "h2" },
-            { a: "WebhookPostOK", params: ["c1"], p: (_, c) => c.postCount.c1 === 2 },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "ok" && c.warning.c1 === "none" },
-          ], [
-            { a: "CompleteGetStore", params: ["c1", "h1"] },
-            { a: "BeginRefreshInvalidateGet" },
-            { a: "WebhookPost404Terminal" },
-          ], { cachedPath: "h2", cacheGen: 1, everCachedH2: true, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_02_path_rotation_404_single_retry.ndjson", [
-            { a: "CompleteGetStore", params: ["c1", "h1"], p: (_, c) => c.cachedPath === "h1" && c.cacheGen === 1 },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "ok" },
-            { a: "RotateReceiver", p: (_, c) => c.k8sPath === "h2" },
-            { a: "ResolveCacheHit", params: ["c2"] },
-            { a: "WebhookPost404First", params: ["c2"] },
-            { a: "BeginRefreshInvalidateGet", params: ["c2"], p: (_, c) => c.cachedPath === "empty" && c.cacheGen === 2 && c.refreshCount.c2 === 1 },
-            { a: "CompleteGetStore", params: ["c2", "h2"], p: (_, c) => c.cachedPath === "h2" && c.cacheGen === 3 && c.everCachedH2 === true },
-            { a: "WebhookPostOK", params: ["c2"], p: (_, c) => c.postCount.c2 === 2 },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "ok" && c.warning.c2 === "none" },
-          ], [
-            { a: "WebhookPost404Terminal" },
-          ], { cachedPath: "h2", cacheGen: 3, everCachedH2: true, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_03_double_404_failure.ndjson", [
-            { a: "PrimaryPatchFail", params: ["c1", 1] },
-            { a: "CompleteGetStore", params: ["c1", "h1"] },
-            { a: "WebhookPost404First", params: ["c1"] },
-            { a: "BeginRefreshInvalidateGet", params: ["c1"] },
-            { a: "RotateReceiver" },
-            { a: "CompleteGetStore", params: ["c1", "h2"] },
-            { a: "WebhookPost404Terminal", params: ["c1"], p: (_, c) => c.postCount.c1 === 2 && c.post404Count.c1 === 2 && c.refreshCount.c1 === 1 },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "err_joined" && c.errToken.c1 === "joined_safe" },
-            { a: "PrimaryPatchOK", params: ["c2"] },
-            { a: "ResolveCacheHit", params: ["c2"] },
-            { a: "WebhookPost404First", params: ["c2"] },
-            { a: "BeginRefreshInvalidateGet", params: ["c2"] },
-            { a: "CompleteGetStore", params: ["c2", "h2"] },
-            { a: "WebhookPost404Terminal", params: ["c2"], p: (_, c) => c.postCount.c2 === 2 && c.post404Count.c2 === 2 && c.refreshCount.c2 === 1 },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "ok" && c.warning.c2 === "secondary_warn" && c.warnToken.c2 === "webhook_status_404" },
-          ], [], { cachedPath: "h2", cacheGen: 5, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_04_dual_path_failure_redacted.ndjson", [
-            { a: "PrimaryPatchFail", params: ["c1", 2] },
-            { a: "CompleteGetStore", params: ["c1", "h1"] },
-            { a: "WebhookPostErr", params: ["c1"], p: (_, c) => c.lastSecErr.c1 === "webhook_transport_redacted" },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "err_joined" && c.errToken.c1 === "joined_safe" },
-            { a: "PrimaryPatchOK", params: ["c2"] },
-            { a: "ResolveCacheHit", params: ["c2"] },
-            { a: "WebhookPostErr", params: ["c2"], p: (_, c) => c.lastSecErr.c2 === "webhook_transport_redacted" },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "ok" && c.warning.c2 === "secondary_warn" && c.warnToken.c2 === "webhook_transport_redacted" },
-          ], [
-            { a: "WebhookPost404First" },
-            { a: "BeginRefreshInvalidateGet" },
-          ], { cachedPath: "h1", cacheGen: 1, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_05_core_only_skip.ndjson", [
-            { a: "StartCoreOnlySkip", params: ["c1"], p: (_, c) => c.patchCount.c1 === 0 && c.getCount.c1 === 0 && c.postCount.c1 === 0 && c.result.c1 === "ok" },
-            { a: "StartCoreOnlySkip", params: ["c2"], p: (_, c) => c.patchCount.c2 === 0 && c.getCount.c2 === 0 && c.postCount.c2 === 0 && c.result.c2 === "ok" },
-          ], [
-            { a: "StartTenantNotify" },
-            { a: "PrimaryPatchOK" },
-            { a: "BeginGet" },
-            { a: "BeginStaticPost" },
-          ], { cachedPath: "empty", cacheGen: 0, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_06_primary_slow_fail_secondary_ok.ndjson", [
-            { a: "PrimaryPatchSubTimeout", params: ["c1", 1], p: (_, c) => c.priOutcome.c1 === "SubTimeout" },
-            { a: "CompleteGetStore", params: ["c1", "h1"] },
-            { a: "WebhookPostOK", params: ["c1"] },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "ok" && c.warning.c1 === "primary_warn" && c.warnToken.c1 === "patch_timeout" },
-            { a: "PrimaryPatchFail", params: ["c2", 2] },
-            { a: "ResolveCacheHit", params: ["c2"] },
-            { a: "WebhookPostOK", params: ["c2"] },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "ok" && c.warning.c2 === "primary_warn" && c.warnToken.c2 === "patch_err" },
-          ], [], { cachedPath: "h1", cacheGen: 1, phase: { c1: "Done", c2: "Done" } });
-          checkFlux("flux_07_static_webhook_redaction_dual_path.ndjson", [
-            { a: "PrimaryPatchOK", params: ["c1"] },
-            { a: "BeginStaticPost", params: ["c1"] },
-            { a: "WebhookPostErr", params: ["c1"] },
-            { a: "FinishNotify", params: ["c1"], p: (_, c) => c.result.c1 === "ok" && c.warning.c1 === "secondary_warn" && c.warnToken.c1 === "webhook_transport_redacted" },
-            { a: "PrimaryPatchFail", params: ["c2", 1] },
-            { a: "BeginStaticPost", params: ["c2"] },
-            { a: "WebhookPost404Terminal", params: ["c2"], p: (_, c) => c.getCount.c2 === 0 && c.postCount.c2 === 1 },
-            { a: "FinishNotify", params: ["c2"], p: (_, c) => c.result.c2 === "err_joined" && c.errToken.c2 === "joined_safe" },
-          ], [
-            { a: "BeginGet" },
-            { a: "WebhookPost404First" },
-            { a: "BeginRefreshInvalidateGet" },
-          ], { webhookMode: "static", cachedPath: "empty", cacheGen: 0, phase: { c1: "Done", c2: "Done" } });
-          console.log("ALL_FLUX_TRACE_CHECKS_OK");
-          EOF
-          )"
+          npm install -g "everystate@${EVERYSTATE_VERSION}"
+          everystate --version
+
+      - name: Restore TLA+ model verification cache
+        id: tla-cache
+        if: ${{ matrix.suite.runModel && matrix.suite.allowCache }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .tla-cache/${{ matrix.suite.id }}
+          key: tla-model-v1-${{ needs.plan.outputs.everystate_version }}-${{ matrix.suite.id }}-${{ matrix.suite.modelHash }}
+
+      - name: Run TLA+ suite
+        env:
+          SUITE_ID: ${{ matrix.suite.id }}
+          RUN_MODEL: ${{ matrix.suite.runModel }}
+          RUN_TRACES: ${{ matrix.suite.runTraces }}
+          ALLOW_CACHE: ${{ matrix.suite.allowCache }}
+          MODEL_HASH: ${{ matrix.suite.modelHash }}
+        run: |
+          node scripts/tla/run-suite.mjs \
+            --id "$SUITE_ID" \
+            --run-model "$RUN_MODEL" \
+            --run-traces "$RUN_TRACES" \
+            --allow-cache "$ALLOW_CACHE" \
+            --expected-hash "$MODEL_HASH" \
+            --cache-dir ".tla-cache/$SUITE_ID"
+
+      - name: Save TLA+ model verification cache
+        if: ${{ matrix.suite.runModel && matrix.suite.saveCache && steps.tla-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .tla-cache/${{ matrix.suite.id }}
+          key: tla-model-v1-${{ needs.plan.outputs.everystate_version }}-${{ matrix.suite.id }}-${{ matrix.suite.modelHash }}
+
+  verify-and-release:
+    needs: [plan, verify-tla]
+    if: ${{ always() }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce verification gate
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          VERIFY_RESULT: ${{ needs.verify-tla.result }}
+          HAS_SUITES: ${{ needs.plan.outputs.has_suites }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          REASON: ${{ needs.plan.outputs.reason }}
+        run: |
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "Verification gate failed: plan result=${PLAN_RESULT}" >&2
+            exit 1
+          fi
+          if [ "$VERIFY_RESULT" = "success" ] && [ "$HAS_SUITES" = "true" ]; then
+            echo "TLA+ verification passed: mode=${MODE} reason=${REASON} has_suites=${HAS_SUITES}"
+            exit 0
+          fi
+          if [ "$VERIFY_RESULT" = "skipped" ] && [ "$HAS_SUITES" = "false" ]; then
+            echo "TLA+ verification intentionally skipped: mode=${MODE} reason=${REASON} has_suites=${HAS_SUITES}"
+            exit 0
+          fi
+          echo "Verification gate failed: plan=${PLAN_RESULT} verify=${VERIFY_RESULT} has_suites=${HAS_SUITES}" >&2
+          exit 1
+
+      - name: Checkout ark-planning
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: actions/checkout@v4
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version || github.ref_name }}
