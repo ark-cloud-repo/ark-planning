@@ -40,6 +40,7 @@ Reference: [`github.com/mattzcarey/everystate`](https://github.com/mattzcarey/ev
 - `specs/tla/TLSMigration.tla` — Crash-safe Full (4-file) and Keyless (3-file) legacy TLS migration with target conflict preservation and post-verify cleanup.
 - `specs/tla/UploadPackBudget.tla` — Bounded concurrent `git-upload-pack` slot semaphore and shared snapshot byte budget with LIFO release, cancellation, and I/O deadline recovery.
 - `specs/tla/TLSBootstrapSync.tla` — Crash-safe self-bootstrap persistence order, unconditional PVC sync before publish, OutDir preflight conflict isolation, and external keyless CA preservation.
+- `specs/tla/FluxWebhookRefresh.tla` — Monotonic `cacheGen` CAS receiver refresh, bounded 404 single retry, dual-path primary sub-timeout, `core/` commit skip, and webhook URL redaction.
 
 ---
 
