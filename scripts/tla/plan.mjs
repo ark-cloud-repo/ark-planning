@@ -106,20 +106,27 @@ export function stripTlaComments(source) {
   return out;
 }
 
-export function extractTlaDependencies(tlaDir, entryFile) {
+export function extractTlaDependencies(tlaDir, entryFile, io = null) {
+  const exists = io ? io.exists : (fileName) => fs.existsSync(path.join(tlaDir, fileName));
+  const readUtf8 = io ? io.readUtf8 : (fileName) => fs.readFileSync(path.join(tlaDir, fileName), "utf8");
+  if (!exists(entryFile)) {
+    return [];
+  }
   const seenFiles = new Set();
   const stack = [entryFile];
 
   while (stack.length > 0) {
     const curFile = stack.pop();
+    if (!exists(curFile)) {
+      continue;
+    }
     const relRepoPath = `specs/tla/${curFile}`;
     if (seenFiles.has(relRepoPath)) {
       continue;
     }
     seenFiles.add(relRepoPath);
 
-    const fullPath = path.join(tlaDir, curFile);
-    const cleaned = stripTlaComments(fs.readFileSync(fullPath, "utf8"));
+    const cleaned = stripTlaComments(readUtf8(curFile));
 
     const extendsRe = /\bEXTENDS\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)/g;
     let m;
@@ -130,7 +137,7 @@ export function extractTlaDependencies(tlaDir, entryFile) {
           continue;
         }
         const candidate = `${modName}.tla`;
-        if (fs.existsSync(path.join(tlaDir, candidate))) {
+        if (exists(candidate)) {
           stack.push(candidate);
         }
       }
@@ -143,7 +150,7 @@ export function extractTlaDependencies(tlaDir, entryFile) {
         continue;
       }
       const candidate = `${modName}.tla`;
-      if (fs.existsSync(path.join(tlaDir, candidate))) {
+      if (exists(candidate)) {
         stack.push(candidate);
       }
     }
@@ -172,7 +179,8 @@ function walkFiles(dir, prefix = "") {
   return files;
 }
 
-export function computeModelHash(repoRoot, everystateVersion, suite, tlaDeps) {
+export function computeModelHash(repoRoot, everystateVersion, suite, tlaDeps, readFileBuffer = null) {
+  const readBuf = readFileBuffer || ((repoRel) => fs.readFileSync(path.join(repoRoot, repoRel)));
   const hash = crypto.createHash("sha256");
   const feed = (tag, buf) => {
     hash.update(tag);
@@ -190,14 +198,14 @@ export function computeModelHash(repoRoot, everystateVersion, suite, tlaDeps) {
   feed("cfg", Buffer.from(suite.cfg));
 
   for (const depPath of tlaDeps) {
-    feed(`dep:${depPath}`, fs.readFileSync(path.join(repoRoot, depPath)));
+    feed(`dep:${depPath}`, readBuf(depPath));
   }
 
   const cfgRepoPath = `specs/tla/${suite.cfg}`;
-  feed(`cfg:${cfgRepoPath}`, fs.readFileSync(path.join(repoRoot, cfgRepoPath)));
+  feed(`cfg:${cfgRepoPath}`, readBuf(cfgRepoPath));
 
   const runnerRepoPath = "scripts/tla/run-suite.mjs";
-  feed(`runner:${runnerRepoPath}`, fs.readFileSync(path.join(repoRoot, runnerRepoPath)));
+  feed(`runner:${runnerRepoPath}`, readBuf(runnerRepoPath));
 
   return hash.digest("hex");
 }
@@ -402,6 +410,37 @@ function fullPlan(manifest, reason, saveCache) {
   };
 }
 
+function addToSetMap(map, key, value) {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set();
+    map.set(key, set);
+  }
+  set.add(value);
+}
+
+function listGitFilesUnder(repoRoot, ref, subdir) {
+  try {
+    const out = execFileSync(
+      "git",
+      ["-C", repoRoot, "ls-tree", "-r", "--name-only", "-z", ref, "--", subdir],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+    return new Set(out.split("\0").filter(Boolean));
+  } catch {
+    return null;
+  }
+}
+
+function readGitFileBuffer(repoRoot, ref, repoRelPath) {
+  return execFileSync("git", ["-C", repoRoot, "show", `${ref}:${repoRelPath}`], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
 function readManifestFromGit(repoRoot, ref) {
   try {
     const out = execFileSync("git", ["-C", repoRoot, "show", `${ref}:specs/tla/manifest.json`], {
@@ -412,6 +451,97 @@ function readManifestFromGit(repoRoot, ref) {
   } catch {
     return null;
   }
+}
+
+function buildBaseContext(repoRoot, mergeBase, currentManifest) {
+  const baseManifest = readManifestFromGit(repoRoot, mergeBase);
+  if (!baseManifest || typeof baseManifest !== "object" || !Array.isArray(baseManifest.suites)) {
+    return { fullReason: "manifest_base_unavailable" };
+  }
+  if (
+    baseManifest.schemaVersion !== currentManifest.schemaVersion ||
+    baseManifest.everystateVersion !== currentManifest.everystateVersion
+  ) {
+    return { fullReason: "manifest_global_field_changed" };
+  }
+
+  const baseTlaFiles = listGitFilesUnder(repoRoot, mergeBase, "specs/tla");
+  if (!baseTlaFiles) {
+    return { fullReason: "base_tla_tree_unavailable" };
+  }
+
+  const blobCache = new Map();
+  const readGitBuf = (repoRel) => {
+    if (!blobCache.has(repoRel)) {
+      blobCache.set(repoRel, readGitFileBuffer(repoRoot, mergeBase, repoRel));
+    }
+    return blobCache.get(repoRel);
+  };
+
+  const tlaIo = {
+    exists: (fileName) => baseTlaFiles.has(`specs/tla/${fileName}`),
+    readUtf8: (fileName) => readGitBuf(`specs/tla/${fileName}`).toString("utf8"),
+  };
+
+  const currentIds = new Set(currentManifest.suites.map((s) => s.id));
+  const baseSuiteById = new Map();
+  const baseTlaDepsByFile = new Map();
+  const baseCfgByFile = new Map();
+  const baseTracesByFile = new Map();
+  const baseTraceCheckByFile = new Map();
+  const baseModelHashById = new Map();
+
+  for (const s of baseManifest.suites) {
+    if (!s || typeof s.id !== "string") {
+      return { fullReason: "manifest_base_invalid" };
+    }
+    baseSuiteById.set(s.id, s);
+    if (!currentIds.has(s.id)) {
+      continue;
+    }
+    if (typeof s.tla !== "string" || typeof s.cfg !== "string") {
+      return { fullReason: "manifest_base_invalid" };
+    }
+    if (!tlaIo.exists(s.tla) || !tlaIo.exists(s.cfg)) {
+      return { fullReason: "base_suite_files_missing" };
+    }
+
+    const baseDeps = extractTlaDependencies(null, s.tla, tlaIo);
+    for (const dep of baseDeps) {
+      addToSetMap(baseTlaDepsByFile, dep, s.id);
+    }
+    addToSetMap(baseCfgByFile, `specs/tla/${s.cfg}`, s.id);
+
+    if (Array.isArray(s.traces)) {
+      for (const traceRel of s.traces) {
+        if (typeof traceRel === "string") {
+          addToSetMap(baseTracesByFile, `specs/tla/${traceRel}`, s.id);
+        }
+      }
+    }
+    if (typeof s.traceCheck === "string" && s.traceCheck) {
+      addToSetMap(baseTraceCheckByFile, s.traceCheck, s.id);
+    }
+
+    try {
+      baseModelHashById.set(
+        s.id,
+        computeModelHash(repoRoot, baseManifest.everystateVersion, s, baseDeps, readGitBuf)
+      );
+    } catch {
+      return { fullReason: "base_model_hash_failed" };
+    }
+  }
+
+  return {
+    fullReason: null,
+    baseSuiteById,
+    baseTlaDepsByFile,
+    baseCfgByFile,
+    baseTracesByFile,
+    baseTraceCheckByFile,
+    baseModelHashById,
+  };
 }
 
 function sameStringArray(a, b) {
@@ -496,61 +626,66 @@ export function computePlan({ repoRoot, eventName, baseRef, headRef = "HEAD" }) 
     });
   };
 
-  const suiteByCfgPath = new Map();
+  const suitesByCfgPath = new Map();
   const suitesByTlaDep = new Map();
   const suitesByTracePath = new Map();
   const suitesByTraceCheck = new Map();
-  const suiteById = new Map();
 
   for (const suite of manifest.suites) {
-    suiteById.set(suite.id, suite);
-    suiteByCfgPath.set(`specs/tla/${suite.cfg}`, suite.id);
+    addToSetMap(suitesByCfgPath, `specs/tla/${suite.cfg}`, suite.id);
 
     for (const dep of suite.tlaDeps) {
-      if (!suitesByTlaDep.has(dep)) {
-        suitesByTlaDep.set(dep, []);
-      }
-      suitesByTlaDep.get(dep).push(suite.id);
+      addToSetMap(suitesByTlaDep, dep, suite.id);
     }
 
     for (const traceRepoPath of suite.traceRepoPaths) {
-      if (!suitesByTracePath.has(traceRepoPath)) {
-        suitesByTracePath.set(traceRepoPath, []);
-      }
-      suitesByTracePath.get(traceRepoPath).push(suite.id);
+      addToSetMap(suitesByTracePath, traceRepoPath, suite.id);
     }
 
     if (suite.traceCheck) {
-      if (!suitesByTraceCheck.has(suite.traceCheck)) {
-        suitesByTraceCheck.set(suite.traceCheck, []);
+      addToSetMap(suitesByTraceCheck, suite.traceCheck, suite.id);
+    }
+  }
+
+  const needsBaseContext = changedFiles.some(
+    (f) =>
+      f === "specs/tla/manifest.json" ||
+      f.startsWith("scripts/tla/checks/") ||
+      (f.startsWith("specs/tla/") && !f.endsWith(".md"))
+  );
+
+  let baseCtx = null;
+  if (needsBaseContext) {
+    baseCtx = buildBaseContext(resolvedRoot, mergeBase, manifest);
+    if (baseCtx.fullReason) {
+      return fullPlan(manifest, baseCtx.fullReason, true);
+    }
+    for (const [dep, ids] of baseCtx.baseTlaDepsByFile) {
+      for (const id of ids) {
+        addToSetMap(suitesByTlaDep, dep, id);
       }
-      suitesByTraceCheck.get(suite.traceCheck).push(suite.id);
+    }
+    for (const [cfgPath, ids] of baseCtx.baseCfgByFile) {
+      for (const id of ids) {
+        addToSetMap(suitesByCfgPath, cfgPath, id);
+      }
+    }
+    for (const [tracePath, ids] of baseCtx.baseTracesByFile) {
+      for (const id of ids) {
+        addToSetMap(suitesByTracePath, tracePath, id);
+      }
+    }
+    for (const [checkPath, ids] of baseCtx.baseTraceCheckByFile) {
+      for (const id of ids) {
+        addToSetMap(suitesByTraceCheck, checkPath, id);
+      }
     }
   }
 
   for (const file of changedFiles) {
     if (file === "specs/tla/manifest.json") {
-      const baseManifest = readManifestFromGit(resolvedRoot, mergeBase);
-      if (!baseManifest || typeof baseManifest !== "object" || !Array.isArray(baseManifest.suites)) {
-        return fullPlan(manifest, "manifest_base_unavailable", true);
-      }
-      if (
-        baseManifest.schemaVersion !== manifest.schemaVersion ||
-        baseManifest.everystateVersion !== manifest.everystateVersion
-      ) {
-        return fullPlan(manifest, "manifest_global_field_changed", true);
-      }
-
-      const baseSuiteById = new Map();
-      for (const s of baseManifest.suites) {
-        if (!s || typeof s.id !== "string") {
-          return fullPlan(manifest, "manifest_base_invalid", true);
-        }
-        baseSuiteById.set(s.id, s);
-      }
-
       for (const cur of manifest.suites) {
-        const prev = baseSuiteById.get(cur.id);
+        const prev = baseCtx.baseSuiteById.get(cur.id);
         if (!prev) {
           markSuite(cur.id, true, true);
           continue;
@@ -570,10 +705,11 @@ export function computePlan({ repoRoot, eventName, baseRef, headRef = "HEAD" }) 
 
     if (file.startsWith("scripts/tla/checks/")) {
       const ids = suitesByTraceCheck.get(file);
-      if (ids) {
-        for (const id of ids) {
-          markSuite(id, false, true);
-        }
+      if (!ids) {
+        return fullPlan(manifest, `unrecognized_trace_check:${file}`, true);
+      }
+      for (const id of ids) {
+        markSuite(id, false, true);
       }
       continue;
     }
@@ -582,27 +718,38 @@ export function computePlan({ repoRoot, eventName, baseRef, headRef = "HEAD" }) 
       if (file.endsWith(".md")) {
         continue;
       }
+      let matched = false;
       const depIds = suitesByTlaDep.get(file);
       if (depIds) {
         for (const id of depIds) {
           markSuite(id, true, true);
         }
-        continue;
+        matched = true;
       }
-      const cfgId = suiteByCfgPath.get(file);
-      if (cfgId) {
-        markSuite(cfgId, true, true);
-        continue;
+      const cfgIds = suitesByCfgPath.get(file);
+      if (cfgIds) {
+        for (const id of cfgIds) {
+          markSuite(id, true, true);
+        }
+        matched = true;
       }
       const traceIds = suitesByTracePath.get(file);
       if (traceIds) {
         for (const id of traceIds) {
           markSuite(id, false, true);
         }
-        continue;
+        matched = true;
       }
-      if (fs.existsSync(path.join(resolvedRoot, file))) {
+      if (!matched) {
         return fullPlan(manifest, `unrecognized_tla_file:${file}`, true);
+      }
+    }
+  }
+
+  if (baseCtx) {
+    for (const cur of manifest.suites) {
+      if (baseCtx.baseModelHashById.has(cur.id) && baseCtx.baseModelHashById.get(cur.id) !== cur.modelHash) {
+        markSuite(cur.id, true, true);
       }
     }
   }

@@ -112,24 +112,40 @@ jobs:
 
   verify-and-release:
     needs: [plan, verify-tla]
-    if: ${{ always() && needs.plan.result == 'success' && (needs.verify-tla.result == 'success' || (needs.verify-tla.result == 'skipped' && needs.plan.outputs.has_suites == 'false')) }}
+    if: ${{ always() }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - name: Report verification summary
+      - name: Enforce verification gate
         env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          VERIFY_RESULT: ${{ needs.verify-tla.result }}
+          HAS_SUITES: ${{ needs.plan.outputs.has_suites }}
           MODE: ${{ needs.plan.outputs.mode }}
           REASON: ${{ needs.plan.outputs.reason }}
-          HAS_SUITES: ${{ needs.plan.outputs.has_suites }}
-        run: echo "TLA+ verification summary mode=${MODE} reason=${REASON} has_suites=${HAS_SUITES}"
+        run: |
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "Verification gate failed: plan result=${PLAN_RESULT}" >&2
+            exit 1
+          fi
+          if [ "$VERIFY_RESULT" = "success" ] && [ "$HAS_SUITES" = "true" ]; then
+            echo "TLA+ verification passed: mode=${MODE} reason=${REASON} has_suites=${HAS_SUITES}"
+            exit 0
+          fi
+          if [ "$VERIFY_RESULT" = "skipped" ] && [ "$HAS_SUITES" = "false" ]; then
+            echo "TLA+ verification intentionally skipped: mode=${MODE} reason=${REASON} has_suites=${HAS_SUITES}"
+            exit 0
+          fi
+          echo "Verification gate failed: plan=${PLAN_RESULT} verify=${VERIFY_RESULT} has_suites=${HAS_SUITES}" >&2
+          exit 1
 
       - name: Checkout ark-planning
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         uses: actions/checkout@v4
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version || github.ref_name }}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -197,10 +197,25 @@ function testTlaCommentAndDependencyParsing() {
   });
 }
 
+function assertAllChangedModelHashesSelected(beforeManifest, afterManifest, plan) {
+  const beforeById = new Map(beforeManifest.suites.map((s) => [s.id, s]));
+  const selectedById = new Map(plan.suites.map((s) => [s.id, s]));
+  for (const afterSuite of afterManifest.suites) {
+    const beforeSuite = beforeById.get(afterSuite.id);
+    if (!beforeSuite || beforeSuite.modelHash === afterSuite.modelHash) {
+      continue;
+    }
+    const chosen = selectedById.get(afterSuite.id);
+    assert.ok(chosen, `Suite ${afterSuite.id} modelHash changed but was not selected in plan`);
+    assert.equal(chosen.runModel, true, `Suite ${afterSuite.id} modelHash changed but runModel=false`);
+  }
+}
+
 function testGitIncrementalPlanning() {
   withTempDir((tmp) => {
     const repo = path.join(tmp, "gitrepo");
     initGitRepoFromWorktree(repo);
+    const mainManifest = loadAndValidateManifest(repo);
 
     const makeBranch = (name, mutateFn) => {
       git(repo, "checkout", "-b", name, "main");
@@ -229,6 +244,7 @@ function testGitIncrementalPlanning() {
       cfgPlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces, allowCache: s.allowCache })),
       [{ id: "staged-transaction-3tx", runModel: true, runTraces: true, allowCache: true }]
     );
+    assertAllChangedModelHashesSelected(mainManifest, loadAndValidateManifest(repo), cfgPlan);
 
     const tlaPlan = makeBranch("shared-tla-edit", () => {
       fs.appendFileSync(path.join(repo, "specs/tla/StagedTransaction.tla"), "\n");
@@ -239,6 +255,7 @@ function testGitIncrementalPlanning() {
       ["staged-transaction", "staged-transaction-overlap-3ip", "staged-transaction-3tx"]
     );
     assert.equal(tlaPlan.suites.every((s) => s.runModel && s.runTraces && s.allowCache), true);
+    assertAllChangedModelHashesSelected(mainManifest, loadAndValidateManifest(repo), tlaPlan);
 
     const tracePlan = makeBranch("trace-edit", () => {
       fs.appendFileSync(path.join(repo, "specs/tla/traces/informer_01_same_gen_replacement_launcher_first.ndjson"), "");
@@ -344,12 +361,14 @@ function testGitIncrementalPlanning() {
     );
     git(repo, "add", "-A");
     git(repo, "commit", "-m", "add shared helper");
-    const hashBeforeHelperEdit = loadAndValidateManifest(repo).suites.find((s) => s.id === "bootstrap-dag").modelHash;
+    const manifestHelperDep = loadAndValidateManifest(repo);
+    const hashBeforeHelperEdit = manifestHelperDep.suites.find((s) => s.id === "bootstrap-dag").modelHash;
     git(repo, "checkout", "-b", "helper-edit", "helper-dep");
     fs.appendFileSync(path.join(repo, "specs/tla/SharedHelper.tla"), "\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-m", "edit shared helper");
-    const hashAfterHelperEdit = loadAndValidateManifest(repo).suites.find((s) => s.id === "bootstrap-dag").modelHash;
+    const manifestHelperEdit = loadAndValidateManifest(repo);
+    const hashAfterHelperEdit = manifestHelperEdit.suites.find((s) => s.id === "bootstrap-dag").modelHash;
     assert.notEqual(hashBeforeHelperEdit, hashAfterHelperEdit);
     const helperPlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "helper-dep" });
     assert.equal(helperPlan.mode, "incremental");
@@ -357,6 +376,117 @@ function testGitIncrementalPlanning() {
       helperPlan.suites.map((s) => s.id),
       ["bootstrap-dag"]
     );
+    assertAllChangedModelHashesSelected(manifestHelperDep, manifestHelperEdit, helperPlan);
+
+    git(repo, "checkout", "-b", "helper-delete", "helper-dep");
+    fs.unlinkSync(path.join(repo, "specs/tla/SharedHelper.tla"));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "delete shared helper");
+    const manifestHelperDelete = loadAndValidateManifest(repo);
+    assert.notEqual(
+      hashBeforeHelperEdit,
+      manifestHelperDelete.suites.find((s) => s.id === "bootstrap-dag").modelHash
+    );
+    const helperDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "helper-dep" });
+    assert.equal(helperDeletePlan.mode, "incremental");
+    assert.equal(helperDeletePlan.hasSuites, true);
+    assert.deepEqual(
+      helperDeletePlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
+      [{ id: "bootstrap-dag", runModel: true, runTraces: true }]
+    );
+    assertAllChangedModelHashesSelected(manifestHelperDep, manifestHelperDelete, helperDeletePlan);
+
+    git(repo, "checkout", "-b", "transitive-instance-dep", "main");
+    writeFile(path.join(repo, "specs/tla/LeafHelper.tla"), "---- MODULE LeafHelper ----\n====\n");
+    writeFile(
+      path.join(repo, "specs/tla/MidHelper.tla"),
+      ["---- MODULE MidHelper ----", "INSTANCE LeafHelper", "===="].join("\n")
+    );
+    fs.writeFileSync(
+      bootTlaPath,
+      fs.readFileSync(bootTlaPath, "utf8").replace("EXTENDS Naturals", "EXTENDS Naturals\nLOCAL INSTANCE MidHelper"),
+      "utf8"
+    );
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "add transitive instance helper");
+    const manifestTransitiveDep = loadAndValidateManifest(repo);
+    git(repo, "checkout", "-b", "transitive-instance-delete", "transitive-instance-dep");
+    fs.unlinkSync(path.join(repo, "specs/tla/LeafHelper.tla"));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "delete transitive leaf helper");
+    const manifestTransitiveDelete = loadAndValidateManifest(repo);
+    assert.notEqual(
+      manifestTransitiveDep.suites.find((s) => s.id === "bootstrap-dag").modelHash,
+      manifestTransitiveDelete.suites.find((s) => s.id === "bootstrap-dag").modelHash
+    );
+    const transitiveDeletePlan = computePlan({
+      repoRoot: repo,
+      eventName: "pull_request",
+      baseRef: "transitive-instance-dep",
+    });
+    assert.equal(transitiveDeletePlan.mode, "incremental");
+    assert.equal(transitiveDeletePlan.hasSuites, true);
+    assert.deepEqual(
+      transitiveDeletePlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
+      [{ id: "bootstrap-dag", runModel: true, runTraces: true }]
+    );
+    assertAllChangedModelHashesSelected(manifestTransitiveDep, manifestTransitiveDelete, transitiveDeletePlan);
+
+    git(repo, "checkout", "-b", "extra-file-base", "main");
+    writeFile(path.join(repo, "specs/tla/extra.json"), "{}\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "add extra json");
+    git(repo, "checkout", "-b", "extra-file-delete", "extra-file-base");
+    fs.unlinkSync(path.join(repo, "specs/tla/extra.json"));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "delete extra json");
+    const extraDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "extra-file-base" });
+    assert.equal(extraDeletePlan.mode, "full");
+    assert.equal(extraDeletePlan.suites.length, 13);
+    assert.equal(extraDeletePlan.suites.every((s) => s.allowCache === false), true);
+
+    git(repo, "checkout", "-b", "shared-cfg-base", "main");
+    const bootSrc = fs.readFileSync(bootTlaPath, "utf8");
+    writeFile(
+      path.join(repo, "specs/tla/BootstrapDAGCopy.tla"),
+      bootSrc.replace("MODULE BootstrapDAG", "MODULE BootstrapDAGCopy")
+    );
+    const mCfgPath = path.join(repo, "specs/tla/manifest.json");
+    const mCfg = JSON.parse(fs.readFileSync(mCfgPath, "utf8"));
+    mCfg.suites.push({
+      id: "bootstrap-dag-copy",
+      tla: "BootstrapDAGCopy.tla",
+      cfg: "BootstrapDAG.cfg",
+      traces: [],
+    });
+    writeFile(mCfgPath, JSON.stringify(mCfg, null, 2));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "add shared cfg suite");
+    const manifestSharedCfgBase = loadAndValidateManifest(repo);
+    git(repo, "checkout", "-b", "shared-cfg-edit", "shared-cfg-base");
+    fs.appendFileSync(path.join(repo, "specs/tla/BootstrapDAG.cfg"), "\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-m", "edit shared cfg");
+    const manifestSharedCfgEdit = loadAndValidateManifest(repo);
+    assert.notEqual(
+      manifestSharedCfgBase.suites.find((s) => s.id === "bootstrap-dag").modelHash,
+      manifestSharedCfgEdit.suites.find((s) => s.id === "bootstrap-dag").modelHash
+    );
+    assert.notEqual(
+      manifestSharedCfgBase.suites.find((s) => s.id === "bootstrap-dag-copy").modelHash,
+      manifestSharedCfgEdit.suites.find((s) => s.id === "bootstrap-dag-copy").modelHash
+    );
+    const sharedCfgPlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "shared-cfg-base" });
+    assert.equal(sharedCfgPlan.mode, "incremental");
+    assert.equal(sharedCfgPlan.hasSuites, true);
+    assert.deepEqual(
+      sharedCfgPlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
+      [
+        { id: "bootstrap-dag", runModel: true, runTraces: true },
+        { id: "bootstrap-dag-copy", runModel: true, runTraces: true },
+      ]
+    );
+    assertAllChangedModelHashesSelected(manifestSharedCfgBase, manifestSharedCfgEdit, sharedCfgPlan);
   });
 }
 
@@ -570,10 +700,72 @@ function testTraceChecksAndMutations() {
   });
 }
 
+function testWorkflowVerificationGate() {
+  const workflowPath = path.join(REPO_ROOT, ".github/workflows/release.yml");
+  const workflow = fs.readFileSync(workflowPath, "utf8");
+  assert.equal(workflow.includes("if: ${{ always() }}"), true);
+  assert.equal(workflow.includes("PLAN_RESULT: ${{ needs.plan.result }}"), true);
+  assert.equal(workflow.includes("VERIFY_RESULT: ${{ needs.verify-tla.result }}"), true);
+  assert.equal(workflow.includes("HAS_SUITES: ${{ needs.plan.outputs.has_suites }}"), true);
+  assert.equal(
+    workflow.includes("if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')"),
+    true
+  );
+
+  const marker = "- name: Enforce verification gate";
+  const markerIdx = workflow.indexOf(marker);
+  assert.ok(markerIdx >= 0, "Enforce verification gate step missing");
+  const afterMarker = workflow.slice(markerIdx);
+  const runIdx = afterMarker.indexOf("run: |\n");
+  assert.ok(runIdx >= 0, "Enforce verification gate run block missing");
+  const afterRun = afterMarker.slice(runIdx + "run: |\n".length);
+  const lines = [];
+  for (const line of afterRun.split(/\r?\n/)) {
+    if (line.trim() === "") {
+      break;
+    }
+    assert.ok(line.startsWith("          "), `Unexpected indentation in gate script: ${line}`);
+    lines.push(line.slice("          ".length));
+  }
+  const gateScript = lines.join("\n") + "\n";
+
+  const cases = [
+    { plan: "success", verify: "success", hasSuites: "true", want: 0 },
+    { plan: "success", verify: "skipped", hasSuites: "false", want: 0 },
+    { plan: "success", verify: "failure", hasSuites: "true", want: 1 },
+    { plan: "success", verify: "cancelled", hasSuites: "true", want: 1 },
+    { plan: "success", verify: "skipped", hasSuites: "true", want: 1 },
+    { plan: "success", verify: "success", hasSuites: "false", want: 1 },
+    { plan: "failure", verify: "skipped", hasSuites: "", want: 1 },
+    { plan: "failure", verify: "skipped", hasSuites: "false", want: 1 },
+    { plan: "cancelled", verify: "skipped", hasSuites: "false", want: 1 },
+  ];
+
+  for (const tc of cases) {
+    const res = spawnSync("bash", ["-euo", "pipefail", "-c", gateScript], {
+      env: {
+        ...process.env,
+        PLAN_RESULT: tc.plan,
+        VERIFY_RESULT: tc.verify,
+        HAS_SUITES: tc.hasSuites,
+        MODE: "incremental",
+        REASON: "test",
+      },
+      encoding: "utf8",
+    });
+    assert.equal(
+      res.status,
+      tc.want,
+      `Gate mismatch for plan=${tc.plan} verify=${tc.verify} hasSuites=${tc.hasSuites}: got ${res.status}, stderr=${res.stderr}`
+    );
+  }
+}
+
 testRealManifest();
 testCompletenessNegativeFixtures();
 testTlaCommentAndDependencyParsing();
 testGitIncrementalPlanning();
 testRunSuiteAndCache();
 testTraceChecksAndMutations();
+testWorkflowVerificationGate();
 console.log("ALL_TLA_CI_PLANNER_TESTS_OK");
