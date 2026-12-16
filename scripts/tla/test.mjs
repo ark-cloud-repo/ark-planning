@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runFluxChecks } from "./checks/flux.mjs";
 import { runTlsBootChecks } from "./checks/tlsboot.mjs";
 import { runUploadPackChecks } from "./checks/uploadpack.mjs";
 import {
@@ -59,12 +60,14 @@ function testRealManifest() {
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
-  assert.equal(manifest.suites.length, 13);
-  assert.equal(totalTraces, 70);
+  assert.equal(manifest.suites.length, 14);
+  assert.equal(totalTraces, 77);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
   assert.equal(bootSuite.traceCheck, "scripts/tla/checks/tlsboot.mjs");
+  const fluxSuite = manifest.suites.find((s) => s.id === "flux-webhook-refresh");
+  assert.equal(fluxSuite.traceCheck, "scripts/tla/checks/flux.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -277,6 +280,15 @@ function testGitIncrementalPlanning() {
       [{ id: "upload-pack-budget", runModel: false, runTraces: true }]
     );
 
+    const fluxCheckPlan = makeBranch("flux-check-edit", () => {
+      fs.appendFileSync(path.join(repo, "scripts/tla/checks/flux.mjs"), "\n");
+    });
+    assert.equal(fluxCheckPlan.mode, "incremental");
+    assert.deepEqual(
+      fluxCheckPlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
+      [{ id: "flux-webhook-refresh", runModel: false, runTraces: true }]
+    );
+
     const newSuitePlan = makeBranch("new-suite", () => {
       writeFile(path.join(repo, "specs/tla/NewSpec.tla"), "---- MODULE NewSpec ----\n====\n");
       writeFile(path.join(repo, "specs/tla/NewSpec.cfg"), "SPECIFICATION Spec\n");
@@ -321,7 +333,7 @@ function testGitIncrementalPlanning() {
       fs.appendFileSync(path.join(repo, ".github/workflows/release.yml"), "\n");
     });
     assert.equal(workflowPlan.mode, "full");
-    assert.equal(workflowPlan.suites.length, 13);
+    assert.equal(workflowPlan.suites.length, 14);
     assert.equal(workflowPlan.suites.every((s) => s.allowCache === false && s.saveCache === true), true);
 
     const runnerPlan = makeBranch("runner-edit", () => {
@@ -442,7 +454,7 @@ function testGitIncrementalPlanning() {
     git(repo, "commit", "-m", "delete extra json");
     const extraDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "extra-file-base" });
     assert.equal(extraDeletePlan.mode, "full");
-    assert.equal(extraDeletePlan.suites.length, 13);
+    assert.equal(extraDeletePlan.suites.length, 14);
     assert.equal(extraDeletePlan.suites.every((s) => s.allowCache === false), true);
 
     git(repo, "checkout", "-b", "shared-cfg-base", "main");
@@ -673,6 +685,7 @@ function testTraceChecksAndMutations() {
   const realTraces = path.join(REPO_ROOT, "specs/tla/traces");
   runUploadPackChecks(realTraces);
   runTlsBootChecks(realTraces);
+  runFluxChecks(realTraces);
 
   withTempDir((tmp) => {
     copyTree(realTraces, path.join(tmp, "traces"));
@@ -697,6 +710,31 @@ function testTraceChecksAndMutations() {
     });
     fs.writeFileSync(up3Path, mutated.join("\n") + "\n", "utf8");
     assert.throws(() => runUploadPackChecks(swappedTraces), /missing step/);
+
+    const fluxLeakTraces = path.join(tmp, "flux-leak-traces");
+    copyTree(realTraces, fluxLeakTraces);
+    const flux04Path = path.join(fluxLeakTraces, "flux_04_dual_path_failure_redacted.ndjson");
+    const flux04Lines = fs
+      .readFileSync(flux04Path, "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l));
+    const mutatedFlux04 = flux04Lines.map((entry) => {
+      if (entry.state?.lastSecErr?.c1 === "webhook_transport_redacted") {
+        entry.state.lastSecErr.c1 = "raw_url_h1";
+      }
+      return JSON.stringify(entry);
+    });
+    fs.writeFileSync(flux04Path, mutatedFlux04.join("\n") + "\n", "utf8");
+    assert.throws(() => runFluxChecks(fluxLeakTraces), /secret token leaked/);
+
+    const fluxSwapTraces = path.join(tmp, "flux-swap-traces");
+    copyTree(realTraces, fluxSwapTraces);
+    fs.copyFileSync(
+      path.join(fluxSwapTraces, "flux_02_path_rotation_404_single_retry.ndjson"),
+      path.join(fluxSwapTraces, "flux_01_late_response_reordering.ndjson")
+    );
+    assert.throws(() => runFluxChecks(fluxSwapTraces), /missing step|forbidden/);
   });
 }
 

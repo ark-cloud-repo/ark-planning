@@ -160,6 +160,21 @@
         "traces/tlsboot_07_outdir_conflict_blocks_before_pvc_and_recovers.ndjson"
       ],
       "traceCheck": "scripts/tla/checks/tlsboot.mjs"
+    },
+    {
+      "id": "flux-webhook-refresh",
+      "tla": "FluxWebhookRefresh.tla",
+      "cfg": "FluxWebhookRefresh.cfg",
+      "traces": [
+        "traces/flux_01_late_response_reordering.ndjson",
+        "traces/flux_02_path_rotation_404_single_retry.ndjson",
+        "traces/flux_03_double_404_failure.ndjson",
+        "traces/flux_04_dual_path_failure_redacted.ndjson",
+        "traces/flux_05_core_only_skip.ndjson",
+        "traces/flux_06_primary_slow_fail_secondary_ok.ndjson",
+        "traces/flux_07_static_webhook_redaction_dual_path.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/flux.mjs"
     }
   ]
 }
