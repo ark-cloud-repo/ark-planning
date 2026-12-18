@@ -59,11 +59,18 @@
 1. **`ark-web-console/src/views/NetworksView.tsx`**:
    - `"vpc-prod"` 문자열을 제거하고 기본 폴백을 **`"ovn-cluster"`**(`selectedVpcId || vpcs[0]?.id || "ovn-cluster"`)로 교체한다.
    - `New Subnet` 드로어에 명시적 **Target VPC `<select>` 드롭다운**을 추가하여 테넌트 전용 VPC 목록과 함께 항상 `"ovn-cluster (Shared Default Cluster VPC)"`를 선택할 수 있게 노출한다.
-2. **`ark-control-plane/pkg/validator/validator.go` & `pkg/server/handlers.go`**:
+2. **`ark-control-plane/pkg/validator/validator.go` & `pkg/server/handlers.go` & `pkg/k8s/informer.go`**:
    - 존재성 검증 헬퍼 2종(`vpcExistsForTenant`, `subnetExistsForTenant`)을 추가한다:
      - `adapters.IsSharedVpcName(vpcID)`(`"ovn-cluster"`)이면 `(true, "")`.
      - 스테이징 오버레이(`ov`) 및 `v.store.GetVpc("", vpcID)`에서 테넌트 소유 여부를 확인하고, 미존재 시 **`VPC_NOT_FOUND`**, 타 테넌트 소유 시 **`OWNER_CONFLICT`**로 즉시 거부한다.
      - `preflightWorkload` 및 `preflightFloatingIP`에서 자동 IPAM(`ip_address == ""`)을 포함한 모든 NIC의 `subnet_id`에 대해 `subnetExistsForTenant`를 강제해 미존재 서브넷(`SUBNET_NOT_FOUND`)을 차단하고, `CreateSubnet` 직접 RPC 핸들러도 동일 `Validator` 경로를 거치도록 통일한다.
+3. **기존 고착 서브넷·VM(`prod-core/test`) 진단·차단·복구 절차**:
+   - **`Informer` 거짓 `Synced` 제거 (`pkg/k8s/informer.go`)**: `onSubnetUpsert`가 `Synced: true`를 무조건 하드코딩하지 않도록 수정한다. Kube-OVN `Subnet.status.conditions`에서 `Ready == "True"`를 판독하고 스토어 내 상위 `spec.vpc` 존재 여부를 대조하여, 미존재 VPC를 가리키는 깨진 서브넷(`Subnet/test`, `spec.vpc: "vpc-prod"`)은 **`Synced: false`** 및 진단 사유 **`PARENT_VPC_NOT_FOUND`** / **`SUBNET_NOT_READY`**로 표시한다.
+   - **기존 깨진 서브넷의 연쇄 상위 VPC 차단 (`Validator.subnetExistsForTenant`)**: 서브넷 존재성과 테넌트 소유권뿐 아니라 **상위 `subnet.VpcId`에 대한 연쇄 `vpcExistsForTenant(tenant, subnet.VpcId)` 검사**까지 함께 수행한다. 이미 클러스터에 남아 있는 잘못된 서브넷에 새 VM이나 Floating IP를 연결하려는 시도는 **`SUBNET_PARENT_VPC_NOT_FOUND`**로 즉시 차단된다.
+   - **기생성 고착 VM `prod-core/test` 런북 복구 절차 (동일 VM `Running` 전환 검증)**:
+     1. **진단**: `Subnet/test`의 `Synced: false`(`PARENT_VPC_NOT_FOUND`)와 `virt-launcher-test` 파드의 `Init:0/2` CNI 대기 상태를 확인한다.
+     2. **서브넷 교정 (`spec.vpc` 불변성 대응)**: Kube-OVN `Subnet.spec.vpc` 필드는 생성 후 제자리 변경이 불가능하므로 `Subnet/test`를 GitOps(`state.git`)에서 `"ovn-cluster"`를 가리키도록 교체·재생성하여 `kube-ovn-controller`가 OVN 논리 스위치 `test`를 생성하고 `Subnet/test`가 `Ready=True`(`Synced: true`)에 도달하게 한다.
+     3. **동일 VM 복구 확인**: 기존 **`VirtualMachine/prod-core/test`를 재시작/재조정**(`virt-launcher-test` 파드 재생성)하여 새 서브넷으로 우회하지 않고도 **원래 고착되었던 `prod-core/test` VM 자체가 `Provisioning -> Running`으로 전환되고 해당 `Activity`가 `SUCCEEDED`로 수렴함**을 확인한다.
 
 ---
 
@@ -509,7 +516,7 @@ sequenceDiagram
 1. **`WaitForFirstConsumer` 데드락 방지 및 명시적 `storageClassName` 고정**:
    - `CDI`는 `HonorWaitForFirstConsumer`를 활성화하고 있으며 기본 `local-path`는 `WaitForFirstConsumer`다. 소비자 파드가 없는 골든 이미지가 `PendingFirstConsumer`에 멈추지 않도록 `ark-images`에 생성하는 **모든 골든 `DataVolume`에 `metadata.annotations["cdi.kubevirt.io/storage.bind.immediate.requested"] = "true"`와 비어 있지 않은 명시적 `spec.storage.storageClassName`을 강제**한다.
 2. **최소 권한 교차 네임스페이스 CDI 클론 RBAC (`LeastPrivilegeCloneRBAC`)**:
-   - `system:authenticated`나 `system:serviceaccounts` 같은 와일드카드 그룹은 절대 바인딩하지 않는다. 임의의 테넌트 주체나 서비스 계정이 `ark-images`의 `datavolumes/source`를 직접 복제할 수 있으면 `ark-control-plane`의 `IMAGE_STATUS_READY` 사전 검사와 `active_clones` 참조 카운팅을 우회할 수 있기 때문이다.
+   - `system:authenticated`나 `system:serviceaccounts` 같은 와일드카드 그룹은 절대 바인딩하지 않는다. 임의의 테넌트 주체나 서비스 계정이 `ark-images`의 `datavolumes/source`를 직접 복제할 수 있으면 `ark-control-plane`의 `IMAGE_STATUS_READY` 사전 검사와 Section 4.3의 **`ImageCloneReservationLock`** 기반 삭제·복제 예약 직렬화(`active_clones`)를 우회할 수 있기 때문이다.
    - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`은 **오직 승인된 3개 컨트롤러 `ServiceAccount`만** `RoleBinding/ark-images/allow-tenant-clones`에 바인딩한다:
      ```yaml
      apiVersion: v1
@@ -584,11 +591,16 @@ sequenceDiagram
     ```
 - **컨트롤 플레인 청크 세션 및 `io.Pipe()` 중계 (`pkg/images/upload.go`, `GOMEMLIMIT=48MiB` 보호)**:
   1. **`InitImageUpload`**:
-     - `max_upload_bytes` (기본 `32 GiB`), `max_chunk_bytes = 4,194,304` (`4 MiB`), 세션 유휴 만료 `expires_at = now + 15m`(청크 수신 시 슬라이딩 갱신), 암호학적 랜덤 `upload_session_token`을 발급한다.
-     - 할당 PVC 크기: `pvcGiB = max(req.VirtualDiskGib, ceil(float64(req.ExpectedSizeBytes)*1.15 / GiB), 1)`.
+     - `const GiB uint64 = 1 << 30`, `max_upload_bytes` (기본 `32 GiB`), `max_chunk_bytes = 4,194,304` (`4 MiB`), 세션 유휴 만료 `expires_at = now + 15m`(청크 수신 시 슬라이딩 갱신), 암호학적 랜덤 `upload_session_token`을 발급한다.
+     - 할당 PVC 크기 계산 및 용량·오버플로 가드: `pvcGiB = max(req.VirtualDiskGib, ceil(float64(req.ExpectedSizeBytes)*1.15 / float64(1<<30)), 1)`를 산출한 뒤, **반드시 `pvcGiB <= maxPvcGiB` 용량 상한과 곱셈 오버플로 가드(`pvcGiB <= math.MaxUint64 / (1 << 30)`)를 먼저 검증**한다(초과 또는 오버플로 시 **`INVALID_ARGUMENT: DISK_SIZE_OVERFLOW`**로 즉시 거부). 검증을 통과하면 바이트 단위 상한 `maxVirtualBytes = pvcGiB * (1 << 30)`을 확정한다.
   2. **`UploadImageChunk` (`OrderedBoundedChunkUpload`)**:
      - 세션별 배타적 뮤텍스 아래에서 (a) 토큰 유효성·만료·요청자 바인딩, (b) **`req.SequenceNumber == session.nextSeq`** (순서 역전·누락·재전송 청크 즉시 `INVALID_ARGUMENT: CHUNK_SEQUENCE_MISMATCH` 거부), (c) **`req.ByteOffset == session.bytesReceived`** (`CHUNK_OFFSET_MISMATCH` 거부), (d) `0 < len(req.Data) <= max_chunk_bytes` 및 누적 바이트 상한을 검증한다.
-     - 최초 청크(`sequence_number == 0`, 또는 초기 `36 KiB` 헤더 누적 시점)에서 동시 업로드 세마포어(`maxUploadSlots = 2`)를 획득하고 포맷 매직 바이트 및 `QCOW2` 헤더 가상 디스크 크기(`offset 24..31` Big-Endian `uint64 <= pvcGiB`)를 선검증한다(초과 시 `VIRTUAL_SIZE_EXCEEDS_DISK`로 즉시 중단 및 정리).
+     - 최초 청크(`sequence_number == 0`, 또는 초기 `36 KiB` 헤더 누적 시점)에서 동시 업로드 세마포어(`maxUploadSlots = 2`)를 획득하고 포맷 매직 바이트와 QEMU QCOW2 규격(offset `24..31` Big-Endian `uint64`, 단위: **바이트**)의 **`virtualSizeBytes`**를 판독한다. 앞서 상한·오버플로 검사를 마친 `maxVirtualBytes = pvcGiB * (1 << 30)`과 동일 바이트 단위로 비교하여 **`virtualSizeBytes <= pvcGiB * (1 << 30)`**을 강제한다(초과 시 `VIRTUAL_SIZE_EXCEEDS_DISK`로 즉시 중단·정리).
+     - **고정 경계 단위 테스트 (`10 GiB` PVC 기준, `maxVirtualBytes = 10,737,418,240`)**:
+       - `virtualSizeBytes = 10,737,418,239` (`10 GiB - 1 B`) → **허용 (`ALLOW`)**
+       - `virtualSizeBytes = 10,737,418,240` (`10 GiB + 0 B`) → **허용 (`ALLOW`)**
+       - `virtualSizeBytes = 10,737,418,241` (`10 GiB + 1 B`) → **거부 (`VIRTUAL_SIZE_EXCEEDS_DISK`)**
+       - `pvcGiB > math.MaxUint64 / (1 << 30)` 또는 `pvcGiB > maxPvcGiB` → **거부 (`INVALID_ARGUMENT: DISK_SIZE_OVERFLOW`)**
      - `DataVolume/<id>`의 `UploadReady` 확인 후 `UploadTokenRequest`를 발급받고, 백그라운드 고루틴이 `io.Pipe()`의 `PipeReader`를 고정 `64 KiB` `io.CopyBuffer`로 `https://cdi-uploadproxy.cdi.svc.cluster.local:443/v1beta1/upload`에 스트리밍한다. 각 `UploadImageChunk` 호출은 증분 `sha256.Hash`를 갱신하며 `PipeWriter`에 기록한다.
   3. **`CompleteImageUpload`**:
      - `total_chunks == session.nextSeq`, `total_bytes == session.bytesReceived`(`expected_size_bytes > 0`이면 정확히 일치), 선택적 `sha256_checksum` 해시 일치를 확인한 뒤 `PipeWriter.Close()`로 업스트림 전송을 마감하고, `cdi-uploadproxy` `200 OK` 및 `DataSource` `Ready=True` 도달 후 세션 토큰을 폐기·세마포어를 반납하며 `IMAGE_STATUS_READY`로 전환한다.
@@ -628,6 +640,15 @@ sequenceDiagram
      - `Validator.preflightWorkload`가 `image.Status == IMAGE_STATUS_READY`임을 강제하며(`IMAGE_NOT_READY` 거부), `bootDiskGiB = max(spec.boot_disk_gib, image.MinDiskGib, image.VirtualDiskGib, 10)` 및 **명시적 비공백 `bootPool = nonEmpty(spec.boot_storage_pool, gitDefaultPool)`**을 확정한다.
      - 디스크 이미지(`QCOW2`/`RAW`/`IMG`)는 `VirtualMachine.spec.dataVolumeTemplates`에 `sourceRef: {kind: "DataSource", name: image.Id, namespace: "ark-images"}`와 명시적 `storage.storageClassName: bootPool`을 방출한다.
      - 설치용 `ISO` 이미지는 클론된 ISO를 `cdrom`(`bootOrder: 1`, `bus: sata`)으로 마운트하고 빈 루트 `DataVolume`(`source.blank: {}`, `<vm>-root`, 명시적 `storageClassName: bootPool`, `bootOrder: 2`, `bus: virtio`)을 함께 생성한다.
+     - **이미지 삭제·복제 예약 직렬화 및 재시작 복구 계약 (`ImageCloneReservationLock`)**:
+       1. **단일 잠금 직렬화 (`images.Registry.mu`)**: `DeleteImage`와 VM 복제 예약(`ReserveClone(imageID, tenant, vmName)`)은 **동일한 이미지 레지스트리 뮤텍스(`images.Registry.mu`)**를 획득해 직렬화한다.
+       2. **원자적 예약 (`ReserveClone`)**: 잠금 내부에서 `image.Status == IMAGE_STATUS_READY`(`!= IMAGE_STATUS_DELETING`, 미충족 시 `IMAGE_NOT_READY` 즉시 거부)를 재검증한 뒤 인메모리 예약 맵 **`inFlightCloneReservations[imageID]`**에 `(tenant, vmName)` 예약을 원자적으로 등록한다.
+       3. **전 트랜잭션 구간 예약 유지 및 `defer` / 커밋 핸드오프**: 예약은 `DryRunAll`, 불변 `cloudInitNoCloud` Secret 준비, 그리고 `VirtualMachine`(`dataVolumeTemplates[].spec.sourceRef -> DataSource/ark-images/<imageID>`)의 `gitengine.Lease` 커밋이 끝날 때까지 유지한다. 실패·취소·패닉 시 `defer`에서 즉시 예약을 해제하며, **Git 커밋 성공 직후에는 인메모리 예약을 해제하기 전에 `state.git` `HEAD` 이미지 참조 인덱스를 먼저 갱신**해 Git 커밋과 Flux의 라이브 `DataVolume` 생성 사이에 보호 공백이 전혀 생기지 않도록 한다.
+       4. **3중 참조 카운트 `0`건 확인 (`DeleteImage`)**: 동일 잠금 아래에서 `DeleteImage(imageID)`는 아래 **세 조건이 모두 `0`일 때만** `IMAGE_STATUS_DELETING`으로 전이한다(하나라도 존재하면 `FAILED_PRECONDITION: IMAGE_IN_USE` 거부):
+          - (a) `inFlightCloneReservations[imageID] == 0`,
+          - (b) `state.git` `HEAD`의 모든 `VirtualMachine` 매니페스트 중 `DataSource/ark-images/<imageID>` 참조 `0`건,
+          - (c) 라이브 K8s 클러스터의 `VirtualMachine` / `DataVolume` 중 `ark-images/<imageID>` 참조 `0`건.
+       5. **컨트롤 플레인 재시작 복구**: `ark-control-plane` 기동 시 `DeleteImage` RPC 핸들러를 활성화하기 **전에** 반드시 (a) `state.git` `HEAD`를 전수 스캔해 이미지 참조 인덱스를 재구축하고 (b) K8s 인포머 `WaitForCacheSync`를 완료한다. 이로써 Git에 커밋되었으나 Flux가 아직 `DataVolume`을 생성하지 않은 상태에서 컨트롤 플레인이 재시작되어도 `DeleteImage`가 해당 골든 이미지를 조기 삭제할 수 없다(`NoDeleteDuringActiveClone`).
    - **분기 2 (`spec.image_id` -> `OCI` 카탈로그 또는 OCI 레지스트리 `spec.image_ref`)**:
      - 기존과 100% 호환되는 `containerDisk: {image: resolvedOciRef}`를 방출한다.
    - **분기 3 (UI `From URL` 원스텝 워크플로 — 카탈로그 경유 강제)**:
@@ -704,10 +725,11 @@ for tr in traces/image_*.ndjson; do bunx everystate@0.4.6 conform -trace "$tr" I
 3. **`ark-os-image` (`ark-images.yaml` + `cdi` 이그레스 차단 `NetworkPolicy`)**:
    - Stage 2 `ark-images.yaml`: `Namespace/ark-images` + 승인된 3개 SA 전용 `RoleBinding/allow-tenant-clones` + `cdi-importer` 메타데이터/임의 외부 이그레스 차단 `NetworkPolicy`, `pkg/dagverify` 정적 검증 추가.
 4. **`ark-control-plane` (`Validator` 수정 + 청크 `ImageService` + 고정 IP URL 임포터 + 불변 버전 `cloud-init`)**:
-   - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant` + `CreateSubnet` 통합 + 모든 Ark 생성 PVC/DataVolume 명시적 `storageClassName` 고정.
-   - `pkg/images`: ConnectRPC 청크 업로드(`UploadImageChunk` 순서·크기·`io.Pipe()` `64 KiB` 중계), 고정 IP `DialContext` + 5홉 `CheckRedirect` URL 인제스트(`source.http` 무방출), 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` 생성 및 무참조 버전 전용 GC.
+   - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant`(상위 VPC 연쇄 검사 포함) + `CreateSubnet` 통합 + `Informer` `Subnet` `Ready=True` 동기화 판독 + 모든 Ark 생성 PVC/DataVolume 명시적 `storageClassName` 고정.
+   - `pkg/images`: ConnectRPC 청크 업로드(`UploadImageChunk` 순서·크기·`io.Pipe()` `64 KiB` 중계 + QCOW2 `10 GiB` `-1/0/+1` 바이트 경계 및 오버플로 단위 테스트), 고정 IP `DialContext` + 5홉 `CheckRedirect` URL 인제스트(`source.http` 무방출), `ImageCloneReservationLock` 동시성/재시작 복구 테스트, 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` 생성 및 무참조 버전 전용 GC.
 5. **`ark-web-console` (`nginx UploadImageChunk` + `NetworksView ovn-cluster` + `ImagesView` + `CreateWorkloadDrawer`)**:
    - `nginx/default.conf.template`에 `location = /ark.v1.ImageService/UploadImageChunk` (`client_max_body_size 5m`, `proxy_request_buffering off`) 추가.
    - `NetworksView.tsx` `"ovn-cluster"` 기본값 및 Target VPC 드롭다운 수정, `ImagesView`(4 MiB 청크 업로드·진행률·취소, URL 카탈로그 임포트, OCI 프리셋), `CreateWorkloadDrawer`(카탈로그 선택 + `CloudInitInput`) 구현.
 6. **Live E2E Verification Gate (`VM 2072 ark-lab-01`, `https://192.168.200.72:30443`)**:
-   - `kubectl auth can-i`로 3개 승인 SA 외 테넌트 SA 클론 거부 확인, `ovn-cluster` 서브넷 + 불변 버전 `cloud-init` VM 실제 `Running` 부팅 및 Secret 회전/GC 확인, 청크 업로드·URL 임포트(리다이렉트/메타데이터 차단 포함)·OCI 등록 검증.
+   - **고착 VM 회귀 복구 E2E**: 기존 깨진 `Subnet/test`(`spec.vpc: "vpc-prod"`)의 `Synced: false` / `PARENT_VPC_NOT_FOUND` 진단 및 연쇄 차단 확인 → `Subnet/test`를 `"ovn-cluster"`로 교체 복구 → **원래 고착된 동일 `VirtualMachine/prod-core/test`가 `Running`에 도달함**을 검증한다.
+   - `kubectl auth can-i`로 3개 승인 SA 외 테넌트 SA 클론 거부 확인, 신규 `ovn-cluster` 서브넷 + 불변 버전 `cloud-init` VM 실제 `Running` 부팅 및 Secret 회전/GC 확인, 청크 업로드·URL 임포트(리다이렉트/메타데이터 차단 포함)·OCI 등록 검증.
