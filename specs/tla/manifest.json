@@ -175,6 +175,18 @@
         "traces/flux_07_static_webhook_redaction_dual_path.ndjson"
       ],
       "traceCheck": "scripts/tla/checks/flux.mjs"
+    },
+    {
+      "id": "image-lifecycle",
+      "tla": "ImageLifecycle.tla",
+      "cfg": "ImageLifecycle.cfg",
+      "traces": [
+        "traces/image_01_upload_stream_and_vm_clone.ndjson",
+        "traces/image_02_disconnect_cleanup_and_oci_launch.ndjson",
+        "traces/image_03_lan_url_import_and_safe_delete.ndjson",
+        "traces/image_04_clone_reservation_restart_recovery_and_ref_handoff.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/image_lifecycle.mjs"
     }
   ]
 }
