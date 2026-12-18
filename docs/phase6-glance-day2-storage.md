@@ -1,6 +1,7 @@
-# Ark Cloud OS Phase 6 (`v0.4.0`) 아키텍처 및 계약 명세서: 내부 이미지 저장소(Glance) & Day-2 스토리지 관리 (Stage 1 · Stage 2 HCI)
+# Ark Cloud OS Phase 6 (`v0.4.0`) 아키텍처 및 계약 명세서 (r2): 내부 이미지 저장소(Glance) & Day-2 스토리지 관리 (Stage 1 · Stage 2 HCI)
 
 - **문서 경로**: `docs/phase6-glance-day2-storage.md`
+- **계약 기준 커밋 (`ark-proto#2` r2)**: `d8da3ee` (`proto/ark/v1/{common,image,storage,storage_admin,workload}.proto`)
 - **정형 검증 아티팩트**:
   - [ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla) / [ImageLifecycle.cfg](../specs/tla/ImageLifecycle.cfg)
   - [StorageDay2.tla](../specs/tla/StorageDay2.tla) / [StorageDay2.cfg](../specs/tla/StorageDay2.cfg)
@@ -9,7 +10,7 @@
 - **기준 베이스라인 (`v0.3.2` on `origin/main`)**:
   - `ark-os-image` (`Talos v1.9.5`, `Kubernetes v1.32.3`, `Flux v2.5.1`, `Kube-OVN v1.13.15`, `KubeVirt v1.4.0`, `CDI v1.61.0`)
   - `ark-control-plane` (`v0.3.2`, `GOMEMLIMIT=48MiB` / Pod limit `64Mi`, `ClusterSyncer`, `GitEngine` + `FluxNotifier`)
-  - `ark-proto` (`v0.3.2`, `buf breaking` `FILE` 호환 필수)
+  - `ark-proto` (`v0.3.2` 호환 `v0.4.0` 가산 계약, `buf lint` & `buf breaking` `FILE` 호환 필수)
   - `ark-web-console` (`v0.3.2`, nginx `:8443` reverse proxy + Zero-Green React/TS UI)
 - **실클러스터 E2E 검증 타겟**: 격리 랩 VM `2072` (`ark-lab-01`, `https://192.168.200.72:30443`, `admin`/`admin`)
 
@@ -17,107 +18,96 @@
 
 ## 1. 핵심 요약 및 구조 설계 후보 비교 (`poteto-mode`)
 
-**전용 `ark-images` 네임스페이스의 CDI(`DataVolume`·`DataSource`·`cdi-uploadproxy`) 스트리밍 카탈로그와 `state.git` 내부 2계층 스토리지 GitOps(`ark-storage-infra` `./storage/infra` → `ark-storage-clusters` `./storage/clusters`), 그리고 수동 시크릿 복사 없이 동작하는 비특권 읽기 전용 디스크 프로브(`ark-disk-probe`)를 결합해 OS 재설치나 Flux 소유권 충돌 없이 Glance형 내부 이미지 저장소와 Day-2 외부·HCI 스토리지 확장을 완결한다.**
+**전용 `ark-images` 네임스페이스의 계약 우선(Contract-First) 청크 업로드·고정 IP URL 인제스트 CDI 카탈로그와 `state.git` 내부 2계층 스토리지 GitOps(`ark-storage-infra` `./storage/infra` → `ark-storage-clusters` `./storage/clusters`), 그리고 K8s 쓰기 권한이 `0`개인 노드 격리형 디스크 프로브(`NodeDiskProbeService`) + 안정 식별자(`stable_id`) 기반 사전 재검증을 결합해 OS 재설치나 Flux 소유권 충돌 없이 Glance형 내부 이미지 저장소와 Day-2 외부·HCI 스토리지 확장을 완결한다.**
 
 ### 1.1 핵심 경계별 아키텍처 후보 대조 및 채택 근거
 
-#### 경계 A — 내부 이미지 저장소(`ark-images`) 상태 소유권 모델
-- **후보 A1 (채택: `ark-images` K8s/CDI 네이티브 런타임 실행 + `ClusterSyncer` 무손실 카탈로그 복원 + 활동 감사 커밋)**:
-  - 업로드·URL 임포트는 `ark-images` 네임스페이스에 CDI `DataVolume`(`cdi.kubevirt.io/storage.bind.immediate.requested: "true"`)과 `DataSource`를 즉시 생성하고, OCI `containerDisk` 항목은 `ConfigMap/img-oci-<id>`(`ark.cloud/catalog-image: "true"`)로 영속화한다.
-  - 브라우저 직접 업로드는 `ark-control-plane`의 `64 KiB` 고정 버퍼 스트리밍 프록시(`/api/v1/images/{id}/upload`)가 `UploadTokenRequest` 단기 토큰을 발급받아 `cdi-uploadproxy` 내부 HTTPS(`/v1beta1/upload`)로 중계하며, 끊김·중단 시 미완성 `DataVolume`/`PVC`를 즉시 회수한다.
-- **후보 A2 (기각: `state.git/images/`에 `DataVolume` YAML을 커밋하고 Flux가 생성하게 위임)**:
-  - 브라우저 업로드 시 Flux 비동기 적용을 기다려야 해 `UploadReady` + `UploadTokenRequest` 동기 핸드셰이크가 불가능하며, 업로드 중단 시 컨트롤 플레인이 삭제한 미완성 `DataVolume`을 Flux가 다시 되살리는 레이스와 CDI 완료 후 `DataVolume` 상태 변경에 대한 Flux SSA 드리프트가 발생한다.
+#### 경계 A — 내부 이미지 저장소(`ark-images`) 인제스트 및 상태 소유권 모델
+- **후보 A1 (채택: `ark-images` K8s/CDI 런타임 실행 + 계약 우선 ConnectRPC 청크 스트리밍 + 컨트롤 플레인 고정 IP URL 인제스트)**:
+  - 모든 골든 이미지(`Upload` 및 `URL` 공통)는 `ark-images` 네임스페이스에 **`source.upload` CDI `DataVolume`**(`cdi.kubevirt.io/storage.bind.immediate.requested: "true"` + 명시적 `storageClassName`)과 `DataSource`로만 생성하며, **CDI `source.http` 직접 다운로드는 전면 금지**한다.
+  - 브라우저 파일 업로드는 별도 비규격 REST 경로 대신 `ark-proto`에 정의된 **`ImageService.{InitImageUpload, UploadImageChunk, CompleteImageUpload, AbortImageUpload}`** ConnectRPC 절차로만 전송한다. 컨트롤 플레인이 세션 토큰·연속 `sequence_number`·`byte_offset`·청크 크기 상한(`max_chunk_bytes = 4 MiB`)·`36 KiB` 매직 바이트를 검증한 뒤 `io.Pipe()`와 `64 KiB` 고정 버퍼로 `cdi-uploadproxy`(`/v1beta1/upload`)에 중계하며, 취소·타임아웃 시 미완성 `DataVolume`/`PVC`를 즉시 회수한다.
+  - URL 임포트(`CreateImageFromUrl`) 역시 `ark-control-plane` 내부에서 커스텀 `DialContext`(DNS 해석 결과 전수 Tier 0/1 검증 후 **검증된 IP 리터럴로 직접 연결**)와 `CheckRedirect`(최대 5홉, 매 홉 스킴·호스트·포트·고정 IP 재검증)를 거쳐 `cdi-uploadproxy`로 스트리밍함으로써 DNS 리바인딩·리다이렉트 SSRF·CDI 직접 우회 경로를 원천 차단한다.
+- **후보 A2 (기각: `state.git/images/`에 `DataVolume` YAML을 커밋하거나 CDI `source.http`에 URL 직접 위임)**:
+  - Flux 비동기 적용 대기 때문에 `UploadReady` + `UploadTokenRequest` 동기 파이프라인이 성립하지 않으며, 업로드 중단 시 Flux가 삭제된 미완성 `DataVolume`을 되살리는 레이스가 발생한다. 또한 CDI `cdi-importer` 파드에 `source.http`를 위임하면 컨트롤 플레인 검증 직후 DNS 리바인딩이나 `302` 리다이렉트로 `169.254.169.254` 또는 클러스터 내부 대역이 뚫린다 (`ImageLifecycle.tla` 변이 검증 `IMUT-2`로 입증).
 
-| 평가 항목 | 후보 A1 (K8s/CDI 런타임 + Informer 카탈로그) | 후보 A2 (`state.git` `DataVolume` GitOps) |
+| 평가 항목 | 후보 A1 (계약 우선 청크 RPC + 고정 IP `cdi-uploadproxy` 인제스트) | 후보 A2 (`state.git` `DataVolume` / CDI `source.http` 위임) |
 | :--- | :---: | :---: |
-| 브라우저 대용량 파일 실시간 스트리밍 업로드 (`cdi-uploadproxy`) | ✓ | — |
-| 업로드 끊김·포맷 오류 시 고아 `DataVolume`/스크래치 PVC 즉시 제거 | ✓ | — |
+| `ark-proto` 단일 계약 기반 타입 안전 청크 전송·완료·취소 | ✓ | — |
+| 다중 홉 리다이렉트 및 DNS 리바인딩 SSRF 원천 차단 | ✓ | — |
+| 업로드 중단·타임아웃 시 고아 `DataVolume`/스크래치 PVC 즉시 제거 | ✓ | — |
 | `ark-control-plane` 재시작 시 카탈로그 100% 무손실 복원 (`ark-images` Watch) | ✓ | ✓ |
-| Flux SSA와 CDI 컨트롤러 간 필드 소유권 충돌 없음 | ✓ | — |
-| `GOMEMLIMIT=48MiB` 환경에서 수십 GiB 이미지 무버퍼 전송 | ✓ | — |
+| `GOMEMLIMIT=48MiB` 환경에서 수십 GiB 이미지 저메모리 스트리밍 | ✓ | — |
 
-#### 경계 B — Stage 1 부트스트랩(`ark-stage-1-csi-git`) vs Day-2 스토리지 GitOps 소유권 분리
-- **후보 B1 (채택: Stage 1 `IfNotPresent` 부트스트랩 시드 + 4개 대기 `HelmRelease` 전량 `state.git` 이관 + 2계층 `./storage/{infra,clusters}` 분리)**:
-  - `ark-stage-1-csi-git`(`ark-bootstrap`, GitHub, `prune: true`, `24h`)에는 부트스트랩 필수 배관(5개 CSI `Namespace` `privileged` PSA, 4개 `HelmRepository`, `local-path-provisioner` Deployment/RBAC, `PVC/ark-state-git`)만 남기고, Stage 1 기동에 꼭 필요한 `StorageClass/local-path`와 `ConfigMap/local-path-config` 두 리소스에만 **`kustomize.toolkit.fluxcd.io/ssa: IfNotPresent`** + **`kustomize.toolkit.fluxcd.io/prune: disabled`**를 부여한다.
-  - 4개 대기 `HelmRelease`(`csi-driver-nfs`, `democratic-csi`, `longhorn`, `rook-ceph`)는 `ark-stage-1-csi-git`에서 완전히 제거하여 `state.git`으로 단일 소유권을 이관한다 (`v0.3.2 -> v0.4.0` 업그레이드 시 `EnsureStorageInfraSeed`가 기존 라이브 오브젝트에 `prune: disabled`를 먼저 스탬핑해 무중단 인계).
-  - `state.git` 내부 스토리지 경로를 두 개의 Flux `Kustomization`으로 분리한다:
-    1. `Kustomization/ark-storage-infra` (`path: ./storage/infra`, `prune: true`, `wait: false`): 내장 K8s/Flux 스키마(`HelmRelease`, `StorageClass`, `local-path-config`, 디스크 클레임 `ConfigMap`) 전용.
-    2. `Kustomization/ark-storage-clusters` (`path: ./storage/clusters`, `dependsOn: [ark-storage-infra]`, `prune: true`, `wait: false`, `retryInterval: 15s`): `HelmRelease`가 CRD를 설치한 뒤에야 검증 가능한 `CephCluster`, `CephBlockPool`, `CephFilesystem`, Longhorn 노드 디스크 CR 전용.
-- **후보 B2 (기각: 단일 `Kustomization/ark-storage-infra` `./storage`에 `HelmRelease`와 `CephCluster` 동시 배치)**:
-  - Rook-Ceph 활성화와 OSD 디스크 할당을 한 번에 커밋하면, `rook-ceph` Helm 차트가 설치되기 전에는 `cephclusters.ceph.rook.io` CRD가 클러스터에 존재하지 않아 `kustomize-controller` 전체 Dry-Run이 `no matches for kind "CephCluster"`로 실패하며 **`HelmRelease/rook-ceph` 활성화 자체를 영구 데드락**시킨다 (`StorageDay2.tla` 변이 검증 `SMUT4`로 입증).
-- **후보 B3 (기각: Stage 1에 4개 `HelmRelease`를 그대로 두고 컨트롤 플레인이 K8s API로 직접 `suspend: false` 패치)**:
-  - 24시간마다 `ark-stage-1-csi-git`이 `Override` SSA를 실행해 활성화된 CSI 어댑터를 다시 `suspend: true`로 꺼버리고 `local-path`를 강제로 기본 풀로 되돌려 이중 기본 풀(`Dual-Default StorageClass`) 장애를 일으킨다 (`StorageDay2.tla` 변이 검증 `SMUT1`로 입증).
+#### 경계 B — Stage 1 부트스트랩(`ark-stage-1-csi-git`) vs Day-2 스토리지 GitOps 소유권·비원자 적용·2단계 풀 드레인
+- **후보 B1 (채택: Stage 1 `IfNotPresent` 시드 + 2계층 `./storage/{infra,clusters}` + 명시적 `storageClassName` 고정 + 2단계 풀 드레인/라이브 펜스)**:
+  - `ark-stage-1-csi-git`(`ark-bootstrap`, `prune: true`, `24h`)에는 부트스트랩 필수 배관(5개 CSI `Namespace` `privileged` PSA, 4개 `HelmRepository`, `local-path-provisioner` Deployment/RBAC, `PVC/ark-state-git`)만 남기고, `StorageClass/local-path`와 `ConfigMap/local-path-config` 두 리소스에만 **`kustomize.toolkit.fluxcd.io/ssa: IfNotPresent`** + **`kustomize.toolkit.fluxcd.io/prune: disabled`**를 부여한다. 4개 대기 `HelmRelease`는 전량 `state.git`으로 이관한다.
+  - `state.git` 스토리지를 `ark-storage-infra`(`./storage/infra`: 내장 K8s/Flux 리소스)와 `ark-storage-clusters`(`./storage/clusters`, `dependsOn: [ark-storage-infra]`: `CephCluster`·`CephBlockPool`·Longhorn 노드 디스크 CR)로 2계층 분리한다.
+  - 기본 풀 전환(`SetDefaultStoragePool`) 시 `state.git`에서는 항상 단일 기본 풀(`GitExactlyOneDefaultPool`)을 유지하되, Flux `kustomize-controller`가 `StorageClass`를 객체별로 순차 적용하는 동안 일시적으로 라이브 기본 클래스가 `0`개 또는 `2`개일 수 있으므로 **모든 Ark 생성 PVC/DataVolume에 빈 `""` 대신 명시적 `spec.storageClassName`을 고정**(`NewArkPVCsAlwaysExplicitClass`)한다.
+  - 풀 삭제(`DeleteStoragePool`)는 **`force` 옵션을 전면 제거**하고, 활성/대기/종료 중 PVC가 `1`개라도 있으면 예외 없이 거부하며, `Active -> Draining -> 라이브 StorageClass 선제 펜스 삭제 -> PVC 0개 재검증 -> Git 커밋 제거(외부 바인딩 경합 발견 시 Active 복귀)`의 2단계 드레인 프로토콜로 삭제 경합을 차단한다.
+- **후보 B2 (기각: 단일 `./storage` Kustomization 배치 및 Git 즉시 삭제)**:
+  - 미설치 Rook/Longhorn CRD 때문에 `HelmRelease` 활성화 자체가 Dry-Run 데드락에 빠지며(`SMUT-6`), Git에서 풀을 바로 지우면 Flux 적용 전 라이브 `StorageClass`에 막판 바인딩된 PVC의 풀이 유실된다(`SMUT-1`).
+- **후보 B3 (기각: Stage 1에 `HelmRelease` 유지 + K8s 직접 패치)**:
+  - 24시간 주기 Stage 1 재조정이 Day-2 설정을 덮어쓰고 이중 기본 풀 장애를 유발한다(`SMUT-5`).
 
-| 평가 항목 | 후보 B1 (`IfNotPresent` 시드 + `./storage/{infra,clusters}`) | 후보 B2 (단일 `./storage` Kustomization) | 후보 B3 (K8s 직접 패치) |
+| 평가 항목 | 후보 B1 (`IfNotPresent` + 2계층 GitOps + 명시적 클래스 고정 + 2단계 드레인) | 후보 B2 (단일 `./storage` + 즉시 삭제) | 후보 B3 (K8s 직접 패치) |
 | :--- | :---: | :---: | :---: |
-| 신규 클러스터 Stage 1 콜드 부트 (`ark-state-git` 바인딩) 성공 | ✓ | ✓ | ✓ |
-| 24시간 주기 `ark-stage-1-csi-git` 재조정 시 Day-2 설정 되돌림 방지 | ✓ | ✓ | — |
-| Rook-Ceph / Longhorn 최초 활성화 시 미설치 CRD 데드락 원천 차단 | ✓ | — | ✓ |
-| 모든 Day-2 스토리지 변경의 Git 감사 추적 및 선언적 복구 | ✓ | ✓ | — |
+| 신규 클러스터 Stage 1 콜드 부트 및 24시간 재조정 무간섭 | ✓ | ✓ | — |
+| Rook-Ceph / Longhorn 최초 활성화 시 미설치 CRD 데드락 차단 | ✓ | — | ✓ |
+| Flux 객체별 비원자 기본 풀 전환 중 신규 볼륨/VM 오배치 방지 | ✓ | — | — |
+| 삭제 직전 외부(Out-of-band) PVC 바인딩 경합 무손실 방어 | ✓ | — | — |
 
-#### 경계 C — Talos `v1.9.5` 노드 물리 디스크 탐색(`ListNodeDisks`) 및 라이브 마운트
-- **후보 C1 (채택: 비루트 `UID 65532` 읽기 전용 `ark-disk-probe` DaemonSet + 이중 모드 Talos 라이브 패치)**:
-  - 동일 `ark-control-plane` 바이너리의 초경량 `--mode=disk-probe` DaemonSet(`runAsNonRoot: true`, `runAsUser: 65532`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `hostPID: false`)이 호스트 `/sys/block`, `/run/udev/data`, `/dev/disk` 심볼릭 링크, `/var`(`HostToContainer` 읽기 전용 마운트의 `/proc/self/mountinfo`)만 읽어 `ConfigMap/ark-system/ark-node-disks-<node>`를 갱신한다. **수동 `talosconfig` 시크릿 복사가 전혀 없어도 설치 즉시 100% 동작**하며, `/dev/sdX` 블록 디바이스 노드를 컨테이너에 마운트하지 않아 물리 디스크 쓰기·파괴가 구조적으로 불가능하다.
-  - 라이브 디스크 프로비저닝은 (1) Rook-Ceph의 경우 Talos 설정 변경 없이 100% 클러스터 내부에서 미포맷 raw 디스크를 OSD로 클레임하고, (2) Local/Longhorn의 경우 클러스터 내 Talos API 자격증명(`kubernetesTalosAPIAccess` 또는 `Secret/ark-system/ark-talos-config`)이 있으면 `ApplyConfiguration(NO_REBOOT)`으로 자동 포맷·마운트하며, 자격증명이 없는 기존 `v0.3.2` 노드에서는 `!system_disk` 가드가 박힌 무재부팅 `talosctl patch mc --mode=no-reboot` 패치 YAML을 안내하고 `ark-disk-probe`가 `/var/mnt/ark-<disk>` 마운트를 감지하는 즉시 나머지 클러스터 등록을 자동 완료한다.
-- **후보 C2 (기각: `talosctl` gRPC `:50000` API 단독 탐색)**:
-  - 기존 `v0.3.2` 클러스터(`ark-lab-01`)에는 클러스터 내부 Talos API 시크릿이 시드되어 있지 않아 관리자가 수동으로 시크릿을 넣기 전까지 디스크 목록 조회조차 실패한다.
+#### 경계 C — Talos `v1.9.5` 노드 물리 디스크 탐색, 노드별 보고 격리, 안정 식별자(`stable_id`) 및 사전 재검증
+- **후보 C1 (채택: K8s 쓰기 권한 `0`개 `ark-disk-probe` + `TokenReview` 노드 귀속 검증 + `stable_id` 클레임/CEL + 적용 직전 라이브 재검증)**:
+  - 비특권 읽기 전용 `ark-disk-probe` DaemonSet(`UID 65532`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, 원시 `/dev/sdX` 미마운트)은 **어떤 Kubernetes 쓰기 RBAC(`ConfigMap` 패치 권한 포함)도 보유하지 않는다**. 대신 투영된 ServiceAccount 토큰(`audience: ark-disk-probe`)으로 `ark-control-plane`의 `NodeDiskProbeService.ReportNodeDisks`를 호출하고, 컨트롤 플레인이 `TokenReview` + 실제 `Pod.spec.nodeName == req.node_name` 귀속을 검증해 타 노드 보고서 위변조를 원천 차단한다(`PerNodeProbeIsolation`).
+  - 물리 디스크 선택·예약·Talos `UserVolumeConfig` CEL·Rook-Ceph `CephCluster` 디바이스 지정은 가변 슬롯명(`/dev/sdb`)이 아니라 **불변 하드웨어 안정 식별자(`stable_id`: WWN/`by-id`/직렬번호/`bus_path` + `expected_size_bytes`)**로만 수행하며, 안정 ID가 없는 디스크는 거부(`DISK_STABLE_ID_UNAVAILABLE`)한다.
+  - 15초 캐시와 실제 적용 사이의 디스크 핫스왑/교체 레이스를 막기 위해, 자동·가이드 프로비저닝 직전과 가이드 마운트 후 Longhorn 등록 직전에 **`NodeDiskProbeService.ProbeNodeDisks` 동기 라이브 재검증**(및 Talos API 활성 시 라이브 디스크 대조)을 강제하고 프로브 응답 불가 또는 신원 변경 시 즉시 실패(`DISK_VERIFICATION_UNAVAILABLE` / `DISK_IDENTITY_CHANGED`)시킨다.
+- **후보 C2 (기각: 공용 `ConfigMap` 쓰기 Role + `/dev/sdb` 장치명 선택 + 15초 캐시 단독 신뢰)**:
+  - 침해된 단일 노드 프로브가 다른 노드의 디스크 인벤토리 `ConfigMap`을 덮어쓸 수 있고(`SMUT-3`), 15초 캐시 조회 후 `/dev/sdb`가 다른 데이터 디스크로 교체되면 엉뚱한 디스크가 포맷·파괴된다(`SMUT-2`).
 
-| 평가 항목 | 후보 C1 (`ark-disk-probe` 읽기 전용 DS + 이중 모드 Talos 패치) | 후보 C2 (Talos gRPC API 단독 의존) |
+| 평가 항목 | 후보 C1 (`NodeDiskProbeService` 노드 격리 + `stable_id` + 라이브 재검증) | 후보 C2 (공용 `ConfigMap` 쓰기 + `/dev/sdb` 캐시 신뢰) |
 | :--- | :---: | :---: |
-| 수동 시크릿 복사 없이 기존 `v0.3.2` 클러스터 즉시 디스크 탐색 | ✓ | — |
-| 최소 권한 (`UID 65532`, `drop: ALL`, 블록 디바이스 노드 미마운트) | ✓ | — |
-| `v0.4.0` 신규 클러스터 무재부팅 전자동 Local/Longhorn 디스크 마운트 | ✓ | ✓ |
-| 기존 `v0.3.2` 클러스터 안전한 가이드 패치 + 마운트 감지 자동 재개 | ✓ | — |
+| 수동 `talosconfig` 시크릿 없이 기존 `v0.3.2` 클러스터 즉시 탐색 | ✓ | ✓ |
+| 노드 A 프로브 침해 시 노드 B 디스크 보고서 위변조 차단 | ✓ | — |
+| 15초 캐시 이후 디스크 핫스왑/교체 시 오포맷 원천 차단 | ✓ | — |
+| 프로브 통신 단절 시 Fail-Closed 거부 보장 | ✓ | — |
 
 ---
 
-## 2. 라이브 VM `Provisioning` 고착 근본 원인 및 즉시 수정 계약 (Bonus Fix 포함)
+## 2. 라이브 VM `Provisioning` 고착 근본 원인 및 즉시 수정 계약
 
 ### 2.1 `ark-lab-01` 라이브 버그 연쇄 메커니즘 (코드 실측 확인)
 
-`v0.3.2` 코드베이스 대조 결과, 사용자가 `prod-core` 테넌트에서 만든 서브넷과 VM이 `RECONCILING` / `Provisioning`에 멈춘 정확한 원인은 아래 3단계 검증 구멍의 결합이다:
+`v0.3.2` 코드베이스와 `ark-lab-01` 실측 진단 대조 결과, `prod-core` 테넌트에서 만든 서브넷과 VM이 `RECONCILING` / `Provisioning`에 멈춘 원인은 아래 3단계 검증 누락의 결합이다:
 
 1. **프런트엔드 하드코딩 폴백 (`ark-web-console/src/views/NetworksView.tsx:102`)**:
    - `informer.go`는 Kube-OVN 기본 내장 `Vpc/ovn-cluster`를 `"system"` 테넌트로 분류한다.
-   - 따라서 신규 테넌트(`prod-core`)에 커스텀 VPC가 아직 0개일 때 `vpcs` 배열이 비어 있고, `NetworksView.tsx:102`의 `vpc_id: selectedVpcId || vpcs[0]?.id || "vpc-prod"`가 클러스터에 존재하지 않는 **`"vpc-prod"`**를 주입했다.
+   - 신규 테넌트(`prod-core`)에 커스텀 VPC가 아직 `0`개일 때 `vpcs` 배열이 비어 있어 `vpc_id: selectedVpcId || vpcs[0]?.id || "vpc-prod"`가 클러스터에 존재하지 않는 **`"vpc-prod"`**를 주입했다.
 2. **백엔드 Preflight 미존재 VPC·서브넷 통과 버그 (`ark-control-plane/pkg/validator/validator.go:527,765,368-376`)**:
-   - `preflightSubnet`(`validator.go:527`)은 `validateNetworkRefOwner`만 호출했는데, `validateNetworkRefOwner`(`validator.go:781`)는 `v.store.GetVpc("", trimmed)`가 **`ok == false`(미존재 VPC!)일 때 `"", false`(충돌 없음)를 반환**했다. 즉 다른 테넌트 소유 VPC만 막고 **아예 존재하지 않는 VPC(`"vpc-prod"`)는 통과**시켰다!
-   - 동시에 `preflightWorkload`(`validator.go:368-376`)에서도 사용자가 `Static IP`를 비워 두면(`ipStr == ""`, IPAM 자동 할당) `validateIPInSubnetWithOverlay` 호출이 건너뛰어져 **존재하지 않는 `subnet_id` 참조가 Preflight를 통과**했다.
+   - `preflightSubnet`이 호출한 `validateNetworkRefOwner`는 `v.store.GetVpc("", trimmed)`가 `ok == false`(미존재 VPC)일 때 충돌 없음(`"", false`)을 반환해 타 테넌트 VPC만 막고 아예 없는 `"vpc-prod"`는 통과시켰다.
+   - `preflightWorkload`에서도 `Static IP`를 비워 두면(`ipStr == ""`, 자동 IPAM) 서브넷 존재 검증이 건너뛰어졌다.
 3. **순정 Kube-OVN `v1.13.15` 웹훅 부재로 DryRun 통과 후 컨트롤러 고착**:
-   - 순정 Kube-OVN `v1.13.15`는 `subnets.kubeovn.io`에 대한 `ValidatingAdmissionWebhook`을 기본 활성하지 않으므로 `spec.vpc: "vpc-prod"`가 SSA `DryRunAll`과 Flux 적용을 그대로 통과했고, 이후 `kube-ovn-controller`가 미존재 논리 라우터 `"vpc-prod"` 때문에 서브넷 초기화를 멈추면서 `virt-launcher` Pod CNI 플럼빙과 `BatchWatchdog`이 영구 대기 상태에 빠졌다.
+   - `spec.vpc: "vpc-prod"`가 SSA `DryRunAll`과 Flux 적용을 통과한 뒤 `kube-ovn-controller`가 미존재 VPC 때문에 논리 스위치를 만들지 못해 `virt-launcher` CNI 샌드박스가 무한 대기했다.
 
 ### 2.2 정확한 수정 규격 (`ark-web-console` + `ark-control-plane`)
 
 1. **`ark-web-console/src/views/NetworksView.tsx`**:
-   - `"vpc-prod"` 문자열을 전면 제거하고 기본 폴백을 Kube-OVN 실제 내장 클러스터 VPC인 **`"ovn-cluster"`**(`selectedVpcId || vpcs[0]?.id || "ovn-cluster"`)로 교체한다.
-   - `New Subnet` 드로어에 명시적 **Target VPC `<select>` 드롭다운**을 추가하여, 테넌트 전용 VPC 목록과 함께 항상 `"ovn-cluster (Shared Default Cluster VPC)"`를 선택할 수 있게 노출한다.
+   - `"vpc-prod"` 문자열을 제거하고 기본 폴백을 **`"ovn-cluster"`**(`selectedVpcId || vpcs[0]?.id || "ovn-cluster"`)로 교체한다.
+   - `New Subnet` 드로어에 명시적 **Target VPC `<select>` 드롭다운**을 추가하여 테넌트 전용 VPC 목록과 함께 항상 `"ovn-cluster (Shared Default Cluster VPC)"`를 선택할 수 있게 노출한다.
 2. **`ark-control-plane/pkg/validator/validator.go` & `pkg/server/handlers.go`**:
-   - `Validator`에 존재성 검증 헬퍼 2종을 추가한다:
-     ```go
-     func (v *Validator) vpcExistsForTenant(tenant, vpcID string, ov *stagedOverlay) (exists bool, conflictOwner string)
-     func (v *Validator) subnetExistsForTenant(tenant, subnetID string, ov *stagedOverlay) (exists bool, conflictOwner string)
-     ```
-   - **`vpcExistsForTenant` 규칙**:
-     1. `adapters.IsSharedVpcName(vpcID)`(`"ovn-cluster"`)이면 `(true, "")`.
-     2. `ov != nil`이고 `ov.clusterVpcs[vpcID]`에 스테이징되어 있으면 테넌트 일치 시 `(true, "")`, 불일치 시 `(false, staged.tenant)`.
-     3. `ov != nil && ov.deletedClusterVpcs[vpcID]`이면 `(false, "")`.
-     4. `v.store.GetVpc("", vpcID)`가 존재하면 테넌트 일치 시 `(true, "")`, 불일치 시 `(false, existing.TenantId)`.
-     5. 그 외 모든 경우 **`(false, "")` → `failResult(op.OperationId, "preflight", "spec.vpc_id", "VPC_NOT_FOUND", fmt.Sprintf("vpc %s does not exist (create it first or use ovn-cluster)", vpcID))` 즉시 거부**!
-   - 적용 지점:
-     - `preflightSubnet`: `vpcID`가 비어 있으면 `"ovn-cluster"`로 정규화하고, 비어 있지 않으면 `vpcExistsForTenant`로 미존재 VPC(`VPC_NOT_FOUND`)와 타 테넌트 VPC(`OWNER_CONFLICT`)를 모두 차단.
-     - `preflightWorkload` & `preflightFloatingIP`: `spec["vpc_id"]`가 비어 있지 않을 때 `vpcExistsForTenant` 검증, 그리고 모든 NIC의 `subnet_id`(비어 있지 않을 때, **`ip_address == ""`인 자동 IPAM 케이스 포함!**)에 대해 `subnetExistsForTenant`로 미존재 서브넷(`SUBNET_NOT_FOUND`)을 즉시 차단.
-     - `CreateSubnet` 직접 RPC 핸들러(`pkg/server/handlers.go`)도 동일하게 `Validator` 경로를 거치도록 강제한다.
+   - 존재성 검증 헬퍼 2종(`vpcExistsForTenant`, `subnetExistsForTenant`)을 추가한다:
+     - `adapters.IsSharedVpcName(vpcID)`(`"ovn-cluster"`)이면 `(true, "")`.
+     - 스테이징 오버레이(`ov`) 및 `v.store.GetVpc("", vpcID)`에서 테넌트 소유 여부를 확인하고, 미존재 시 **`VPC_NOT_FOUND`**, 타 테넌트 소유 시 **`OWNER_CONFLICT`**로 즉시 거부한다.
+     - `preflightWorkload` 및 `preflightFloatingIP`에서 자동 IPAM(`ip_address == ""`)을 포함한 모든 NIC의 `subnet_id`에 대해 `subnetExistsForTenant`를 강제해 미존재 서브넷(`SUBNET_NOT_FOUND`)을 차단하고, `CreateSubnet` 직접 RPC 핸들러도 동일 `Validator` 경로를 거치도록 통일한다.
 
 ---
 
-## 3. `ark-proto` `v0.4.0` 무중단 가산 계약 (`100% buf lint & buf breaking 호환`)
+## 3. `ark-proto` `v0.4.0` 확정 가산 계약 (`ark-proto#2` r2 `d8da3ee` 원문 100% 일치)
 
 > [!IMPORTANT]
-> `ark-proto/buf.yaml`은 `lint: STANDARD` 및 `breaking: FILE`을 강제한다. 기존 8개 `.proto` 파일의 어떤 메시지·필드 번호·타입·enum·서비스 시그니처도 수정하거나 삭제하지 않으며, 오직 가산(additive) 필드·enum 값과 신규 파일 `image.proto`, `storage_admin.proto`만 추가한다.
+> 아래 계약은 `buf lint`(`STANDARD`), `buf breaking --against '.git#branch=origin/main'`(`FILE`), Go 계약 테스트, TypeScript `tsc --noEmit`을 모두 통과한 `ark-proto#2` r2(`d8da3ee`) 확정본 원문이다. 모든 구현(`ark-control-plane`, `ark-web-console`)은 별도 비규격 REST 엔드포인트 없이 이 Protobuf/ConnectRPC 계약만 사용한다.
 
-### 3.1 기존 `.proto` 파일 가산 변경 3곳
+### 3.1 `proto/ark/v1/common.proto` — `ActionType` 감사 이벤트 enum 가산 항목
 
-#### (1) `proto/ark/v1/common.proto` — `ActionType` 감사 이벤트 enum 확장
 ```protobuf
   ACTION_TYPE_CREATE_IMAGE = 21;
   ACTION_TYPE_DELETE_IMAGE = 22;
@@ -130,15 +120,67 @@
   ACTION_TYPE_PROVISION_NODE_DISK = 29;
 ```
 
-#### (2) `proto/ark/v1/workload.proto` — 카탈로그 부팅 및 `CloudInitConfig` 가산
+### 3.2 `proto/ark/v1/workload.proto` (확정 원문 — 쓰기 전용 `CloudInitInput` & 읽기 전용 `CloudInitReference` 분리)
+
 ```protobuf
-message CloudInitConfig {
+syntax = "proto3";
+
+package ark.v1;
+
+import "ark/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+enum WorkloadKind {
+  WORKLOAD_KIND_UNSPECIFIED = 0;
+  WORKLOAD_KIND_VM = 1;
+  WORKLOAD_KIND_POD = 2;
+}
+
+enum PowerAction {
+  POWER_ACTION_UNSPECIFIED = 0;
+  POWER_ACTION_START = 1;
+  POWER_ACTION_STOP = 2;
+  POWER_ACTION_FORCE_STOP = 3;
+  POWER_ACTION_RESTART = 4;
+  POWER_ACTION_PAUSE = 5;
+  POWER_ACTION_RESUME = 6;
+}
+
+enum ConsoleKind {
+  CONSOLE_KIND_UNSPECIFIED = 0;
+  CONSOLE_KIND_VNC = 1;
+  CONSOLE_KIND_SERIAL = 2;
+  CONSOLE_KIND_POD_EXEC = 3;
+}
+
+message NetworkAttachment {
+  string nic_name = 1;
+  string subnet_id = 2;
+  string ip_address = 3;
+  string mac_address = 4;
+  string floating_ip = 5;
+  uint32 vlan_id = 6;
+}
+
+message VolumeAttachment {
+  string volume_id = 1;
+  string storage_pool = 2;
+  uint64 size_gib = 3;
+  string mount_path = 4;
+  bool bootable = 5;
+}
+
+message CloudInitReference {
   string username = 1;
-  // 입력 전용: 서버가 즉시 SHA-512 crypt($6$)로 해시해 K8s Secret에만 저장하며,
-  // Git YAML이나 조회 응답(GetWorkload/ListWorkloads/WatchWorkloads)에는 절대 반환하지 않는다(항상 빈 문자열).
+  repeated string ssh_authorized_keys = 2;
+  string secret_name = 3;
+  bool password_configured = 4;
+}
+
+message CloudInitInput {
+  string username = 1;
   string password = 2;
   repeated string ssh_authorized_keys = 3;
-  string secret_name = 4; // 읽기 전용 상태 표시용 (예: "web-vm-01-cloudinit")
 }
 
 message WorkloadSpec {
@@ -149,16 +191,172 @@ message WorkloadSpec {
   repeated NetworkAttachment nics = 5;
   repeated VolumeAttachment volumes = 6;
   map<string, string> labels = 7;
-  // Phase 6 (v0.4.0) additive fields:
   string image_id = 8;
   uint64 boot_disk_gib = 9;
   string boot_storage_pool = 10;
-  CloudInitConfig cloud_init = 11;
+  CloudInitReference cloud_init = 11;
+}
+
+message WorkloadTelemetry {
+  double cpu_percent = 1;
+  uint64 memory_used_mib = 2;
+  uint64 disk_iops = 3;
+  uint64 net_rx_bps = 4;
+  uint64 net_tx_bps = 5;
+}
+
+message Workload {
+  string id = 1;
+  string tenant_id = 2;
+  string name = 3;
+  WorkloadKind kind = 4;
+  WorkloadStatus status = 5;
+  string status_detail = 6;
+  string node_name = 7;
+  WorkloadSpec spec = 8;
+  WorkloadTelemetry telemetry = 9;
+  RevisionRef revision = 10;
+  google.protobuf.Timestamp created_at = 11;
+  ResourceRelations relations = 12;
+}
+
+message ListWorkloadsRequest {
+  string tenant_id = 1;
+  WorkloadKind kind_filter = 2;
+  string query = 3;
+}
+
+message ListWorkloadsResponse {
+  repeated Workload workloads = 1;
+}
+
+message GetWorkloadRequest {
+  string tenant_id = 1;
+  string id = 2;
+}
+
+message GetWorkloadResponse {
+  Workload workload = 1;
+}
+
+message CreateWorkloadRequest {
+  string tenant_id = 1;
+  string name = 2;
+  WorkloadKind kind = 3;
+  WorkloadSpec spec = 4;
+  string target_node = 5;
+  CloudInitInput cloud_init_input = 6;
+}
+
+message CreateWorkloadResponse {
+  Workload workload = 1;
+  MutationReceipt receipt = 2;
+}
+
+message UpdateWorkloadRequest {
+  string tenant_id = 1;
+  string id = 2;
+  WorkloadSpec spec = 3;
+  CloudInitInput cloud_init_input = 4;
+}
+
+message UpdateWorkloadResponse {
+  Workload workload = 1;
+  MutationReceipt receipt = 2;
+}
+
+message DeleteWorkloadRequest {
+  string tenant_id = 1;
+  string id = 2;
+  bool delete_volumes = 3;
+}
+
+message DeleteWorkloadResponse {
+  MutationReceipt receipt = 1;
+}
+
+message PowerActionWorkloadRequest {
+  string tenant_id = 1;
+  string id = 2;
+  PowerAction action = 3;
+}
+
+message PowerActionWorkloadResponse {
+  Workload workload = 1;
+  MutationReceipt receipt = 2;
+}
+
+message LiveMigrateWorkloadRequest {
+  string tenant_id = 1;
+  string id = 2;
+  string target_node = 3;
+}
+
+message LiveMigrateWorkloadResponse {
+  Workload workload = 1;
+  MutationReceipt receipt = 2;
+}
+
+message OpenConsoleTicketRequest {
+  string tenant_id = 1;
+  string workload_id = 2;
+  ConsoleKind kind = 3;
+  string container_name = 4;
+}
+
+message OpenConsoleTicketResponse {
+  string ticket = 1;
+  string ws_path = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message WatchWorkloadsRequest {
+  string tenant_id = 1;
+}
+
+message WatchWorkloadsResponse {
+  WatchEventType event_type = 1;
+  Workload workload = 2;
+  string deleted_id = 3;
+}
+
+service WorkloadService {
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse);
+  rpc GetWorkload(GetWorkloadRequest) returns (GetWorkloadResponse);
+  rpc CreateWorkload(CreateWorkloadRequest) returns (CreateWorkloadResponse);
+  rpc UpdateWorkload(UpdateWorkloadRequest) returns (UpdateWorkloadResponse);
+  rpc DeleteWorkload(DeleteWorkloadRequest) returns (DeleteWorkloadResponse);
+  rpc PowerActionWorkload(PowerActionWorkloadRequest) returns (PowerActionWorkloadResponse);
+  rpc LiveMigrateWorkload(LiveMigrateWorkloadRequest) returns (LiveMigrateWorkloadResponse);
+  rpc OpenConsoleTicket(OpenConsoleTicketRequest) returns (OpenConsoleTicketResponse);
+  rpc WatchWorkloads(WatchWorkloadsRequest) returns (stream WatchWorkloadsResponse);
 }
 ```
 
-#### (3) `proto/ark/v1/storage.proto` — `StoragePool` Day-2 메타데이터 가산
+### 3.3 `proto/ark/v1/storage.proto` (확정 원문 — `StoragePool.draining = 12` 포함)
+
 ```protobuf
+syntax = "proto3";
+
+package ark.v1;
+
+import "ark/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+enum VolumeAccessMode {
+  VOLUME_ACCESS_MODE_UNSPECIFIED = 0;
+  VOLUME_ACCESS_MODE_RWO = 1;
+  VOLUME_ACCESS_MODE_RWX = 2;
+}
+
+enum VolumeStatus {
+  VOLUME_STATUS_UNSPECIFIED = 0;
+  VOLUME_STATUS_PROVISIONING = 1;
+  VOLUME_STATUS_BOUND = 2;
+  VOLUME_STATUS_IN_USE = 3;
+  VOLUME_STATUS_DEGRADED = 4;
+}
+
 message StoragePool {
   string name = 1;
   string csi_driver = 2;
@@ -166,16 +364,119 @@ message StoragePool {
   uint64 used_bytes = 4;
   bool supports_rwx = 5;
   bool default_pool = 6;
-  // Phase 6 (v0.4.0) additive fields:
   string backend_id = 7;
   uint32 bound_pvc_count = 8;
   string reclaim_policy = 9;
   string volume_binding_mode = 10;
   map<string, string> parameters = 11;
+  bool draining = 12;
+}
+
+message Volume {
+  string id = 1;
+  string tenant_id = 2;
+  string name = 3;
+  string pool_name = 4;
+  uint64 size_gib = 5;
+  VolumeAccessMode access_mode = 6;
+  VolumeStatus status = 7;
+  string attached_workload_id = 8;
+  uint32 import_progress_pct = 9;
+  google.protobuf.Timestamp created_at = 10;
+  ResourceRelations relations = 11;
+}
+
+message VolumeSnapshot {
+  string id = 1;
+  string tenant_id = 2;
+  string volume_id = 3;
+  string name = 4;
+  uint64 restore_size_gib = 5;
+  bool ready = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message ListStoragePoolsRequest {}
+
+message ListStoragePoolsResponse {
+  repeated StoragePool pools = 1;
+}
+
+message ListVolumesRequest {
+  string tenant_id = 1;
+}
+
+message ListVolumesResponse {
+  repeated Volume volumes = 1;
+}
+
+message CreateVolumeRequest {
+  string tenant_id = 1;
+  string name = 2;
+  string pool_name = 3;
+  uint64 size_gib = 4;
+  VolumeAccessMode access_mode = 5;
+  string source_image_url = 6;
+}
+
+message CreateVolumeResponse {
+  Volume volume = 1;
+  MutationReceipt receipt = 2;
+}
+
+message ResizeVolumeRequest {
+  string tenant_id = 1;
+  string id = 2;
+  uint64 new_size_gib = 3;
+}
+
+message ResizeVolumeResponse {
+  Volume volume = 1;
+  MutationReceipt receipt = 2;
+}
+
+message DeleteVolumeRequest {
+  string tenant_id = 1;
+  string id = 2;
+}
+
+message DeleteVolumeResponse {
+  MutationReceipt receipt = 1;
+}
+
+message CreateSnapshotRequest {
+  string tenant_id = 1;
+  string volume_id = 2;
+  string name = 3;
+}
+
+message CreateSnapshotResponse {
+  VolumeSnapshot snapshot = 1;
+  MutationReceipt receipt = 2;
+}
+
+message WatchStorageRequest {
+  string tenant_id = 1;
+}
+
+message WatchStorageResponse {
+  WatchEventType event_type = 1;
+  Volume volume = 2;
+  string deleted_id = 3;
+}
+
+service StorageService {
+  rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse);
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse);
+  rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse);
+  rpc ResizeVolume(ResizeVolumeRequest) returns (ResizeVolumeResponse);
+  rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse);
+  rpc CreateSnapshot(CreateSnapshotRequest) returns (CreateSnapshotResponse);
+  rpc WatchStorage(WatchStorageRequest) returns (stream WatchStorageResponse);
 }
 ```
 
-### 3.2 신규 `proto/ark/v1/image.proto` (`ImageService`)
+### 3.4 `proto/ark/v1/image.proto` (확정 원문 — 계약 우선 청크 전송 · 완료 · 취소 RPC)
 
 ```protobuf
 syntax = "proto3";
@@ -270,10 +571,50 @@ message InitImageUploadRequest {
 
 message InitImageUploadResponse {
   CatalogImage image = 1;
-  string upload_path = 2; // "/api/v1/images/<id>/upload"
-  string upload_session_token = 3; // 단일 사용 X-Ark-Upload-Session 헤더 값
+  reserved 2;
+  reserved "upload_path";
+  string upload_session_token = 3;
   uint64 max_upload_bytes = 4;
   google.protobuf.Timestamp expires_at = 5;
+  uint32 max_chunk_bytes = 6;
+}
+
+message UploadImageChunkRequest {
+  string image_id = 1;
+  string upload_session_token = 2;
+  uint64 sequence_number = 3;
+  uint64 byte_offset = 4;
+  bytes data = 5;
+}
+
+message UploadImageChunkResponse {
+  uint64 bytes_received = 1;
+  uint64 next_sequence_number = 2;
+  uint32 progress_pct = 3;
+}
+
+message CompleteImageUploadRequest {
+  string image_id = 1;
+  string upload_session_token = 2;
+  uint64 total_chunks = 3;
+  uint64 total_bytes = 4;
+  string sha256_checksum = 5;
+}
+
+message CompleteImageUploadResponse {
+  CatalogImage image = 1;
+  MutationReceipt receipt = 2;
+}
+
+message AbortImageUploadRequest {
+  string image_id = 1;
+  string upload_session_token = 2;
+  string reason = 3;
+}
+
+message AbortImageUploadResponse {
+  CatalogImage image = 1;
+  MutationReceipt receipt = 2;
 }
 
 message RegisterOciImageRequest {
@@ -309,13 +650,16 @@ service ImageService {
   rpc ListImages(ListImagesRequest) returns (ListImagesResponse);
   rpc CreateImageFromUrl(CreateImageFromUrlRequest) returns (CreateImageFromUrlResponse);
   rpc InitImageUpload(InitImageUploadRequest) returns (InitImageUploadResponse);
+  rpc UploadImageChunk(UploadImageChunkRequest) returns (UploadImageChunkResponse);
+  rpc CompleteImageUpload(CompleteImageUploadRequest) returns (CompleteImageUploadResponse);
+  rpc AbortImageUpload(AbortImageUploadRequest) returns (AbortImageUploadResponse);
   rpc RegisterOciImage(RegisterOciImageRequest) returns (RegisterOciImageResponse);
   rpc DeleteImage(DeleteImageRequest) returns (DeleteImageResponse);
   rpc WatchImages(WatchImagesRequest) returns (stream WatchImagesResponse);
 }
 ```
 
-### 3.3 신규 `proto/ark/v1/storage_admin.proto` (`StorageAdminService` — Stage 1 & Stage 2 통합)
+### 3.5 `proto/ark/v1/storage_admin.proto` (확정 원문 — `force` 제거 · `WatchNodeDisks` · `NodeDiskProbeService`)
 
 ```protobuf
 syntax = "proto3";
@@ -324,6 +668,7 @@ package ark.v1;
 
 import "ark/v1/common.proto";
 import "ark/v1/storage.proto";
+import "google/protobuf/timestamp.proto";
 
 enum StorageBackendKind {
   STORAGE_BACKEND_KIND_UNSPECIFIED = 0;
@@ -377,18 +722,18 @@ enum DiskClaimPhase {
 }
 
 message LocalPathNodeEntry {
-  string node = 1; // "DEFAULT_PATH_FOR_NON_LISTED_NODES" 또는 실제 노드명
+  string node = 1;
   repeated string paths = 2;
 }
 
 message StorageBackend {
-  string id = 1; // "local-path" | "csi-driver-nfs" | "democratic-csi" | "longhorn" | "rook-ceph"
+  string id = 1;
   string display_name = 2;
   StorageBackendKind kind = 3;
   string csi_driver = 4;
   string namespace = 5;
   bool enabled = 6;
-  bool system_protected = 7; // local-path == true
+  bool system_protected = 7;
   bool supports_rwx = 8;
   StorageBackendStatus status = 9;
   string status_detail = 10;
@@ -406,13 +751,13 @@ message NfsPoolConfig {
 }
 
 message IscsiPoolConfig {
-  string driver_type = 1; // "zfs-generic-iscsi" | "freenas-api-iscsi" | "generic-iscsi"
+  string driver_type = 1;
   string portal = 2;
   string iqn = 3;
-  string fs_type = 4; // "ext4" | "xfs"
+  string fs_type = 4;
   string chap_username = 5;
-  string chap_password = 6; // 입력 전용: K8s Secret에만 저장, Git 미기록
-  string driver_config_yaml = 7; // 입력 전용 고급 설정: K8s Secret에만 저장, Git 미기록
+  string chap_password = 6;
+  string driver_config_yaml = 7;
 }
 
 message LocalPathPoolConfig {
@@ -420,20 +765,20 @@ message LocalPathPoolConfig {
 }
 
 message LonghornPoolConfig {
-  uint32 number_of_replicas = 1; // 0이면 클러스터 토폴로지 자동(단일 노드=1, 3+노드=3)
+  uint32 number_of_replicas = 1;
   bool migratable = 2;
   string disk_selector = 3;
 }
 
 message RookCephPoolConfig {
-  uint32 replica_size = 1; // 0이면 클러스터 토폴로지 자동(단일 노드=1, 3+노드=3)
+  uint32 replica_size = 1;
   bool enable_cephfs_rwx = 2;
 }
 
 message NodeDisk {
   string node_name = 1;
-  string dev_path = 2; // "/dev/sdb"
-  string stable_id = 3; // "/dev/disk/by-id/..." (없으면 WWN/serial 합성)
+  string dev_path = 2;
+  string stable_id = 3;
   string wwn = 4;
   string serial = 5;
   string model = 6;
@@ -444,8 +789,11 @@ message NodeDisk {
   string filesystem = 11;
   string mountpoint = 12;
   DiskClassification classification = 13;
-  string claimed_by = 14; // "" | "os" | "local-path" | "longhorn" | "rook-ceph" | "external"
+  string claimed_by = 14;
   DiskClaimPhase claim_phase = 15;
+  string bus_path = 16;
+  google.protobuf.Timestamp observed_at = 17;
+  uint64 report_generation = 18;
 }
 
 message ListStorageBackendsRequest {}
@@ -470,7 +818,7 @@ message SetStorageBackendEnabledResponse {
 message CreateStoragePoolRequest {
   string name = 1;
   StorageBackendKind backend_kind = 2;
-  string reclaim_policy = 3; // "Delete" (기본) | "Retain"
+  string reclaim_policy = 3;
   bool set_default = 4;
   NfsPoolConfig nfs = 5;
   IscsiPoolConfig iscsi = 6;
@@ -499,7 +847,8 @@ message UpdateStoragePoolResponse {
 
 message DeleteStoragePoolRequest {
   string name = 1;
-  bool force = 2;
+  reserved 2;
+  reserved "force";
 }
 
 message DeleteStoragePoolResponse {
@@ -525,7 +874,7 @@ message WatchStorageBackendsResponse {
 }
 
 message ListNodeDisksRequest {
-  string node_name = 1; // 비어 있으면 전체 노드 반환
+  string node_name = 1;
 }
 
 message ListNodeDisksResponse {
@@ -536,11 +885,23 @@ message ListNodeDisksResponse {
 
 message ProvisionNodeDiskRequest {
   string node_name = 1;
-  string dev_path = 2; // "/dev/sdb"
-  string stable_id = 3; // 선택적 일치 확인용 WWN/by-id
+  string dev_path = 2;
+  string stable_id = 3;
   HciProvisionTarget target = 4;
-  string pool_name = 5; // 비어 있으면 기본 풀명 자동("longhorn-rwx" / "ceph-rbd" / "local-path")
+  string pool_name = 5;
   bool set_default = 6;
+  uint64 expected_size_bytes = 7;
+}
+
+message WatchNodeDisksRequest {
+  string node_name = 1;
+}
+
+message WatchNodeDisksResponse {
+  WatchEventType event_type = 1;
+  string node_name = 2;
+  string stable_id = 3;
+  NodeDisk disk = 4;
 }
 
 message ProvisionNodeDiskResponse {
@@ -562,45 +923,73 @@ service StorageAdminService {
   rpc SetDefaultStoragePool(SetDefaultStoragePoolRequest) returns (SetDefaultStoragePoolResponse);
   rpc WatchStorageBackends(WatchStorageBackendsRequest) returns (stream WatchStorageBackendsResponse);
   rpc ListNodeDisks(ListNodeDisksRequest) returns (ListNodeDisksResponse);
+  rpc WatchNodeDisks(WatchNodeDisksRequest) returns (stream WatchNodeDisksResponse);
   rpc ProvisionNodeDisk(ProvisionNodeDiskRequest) returns (ProvisionNodeDiskResponse);
+}
+
+message ReportNodeDisksRequest {
+  string node_name = 1;
+  uint64 report_generation = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  repeated NodeDisk disks = 4;
+}
+
+message ReportNodeDisksResponse {
+  bool accepted = 1;
+  uint64 accepted_generation = 2;
+}
+
+message ProbeNodeDisksRequest {}
+
+message ProbeNodeDisksResponse {
+  string node_name = 1;
+  uint64 report_generation = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  repeated NodeDisk disks = 4;
+}
+
+service NodeDiskProbeService {
+  rpc ReportNodeDisks(ReportNodeDisksRequest) returns (ReportNodeDisksResponse);
+  rpc ProbeNodeDisks(ProbeNodeDisksRequest) returns (ProbeNodeDisksResponse);
 }
 ```
 
 ---
 
-## 4. Pillar 1 상세 설계 — 내부 이미지 저장소 (OpenStack Glance 스타일) & VM `cloud-init`
+## 4. Pillar 1 상세 설계 — 내부 이미지 저장소 (OpenStack Glance 스타일) & 불변 버전 `cloud-init`
 
 ```mermaid
 sequenceDiagram
     participant UI as ark-web-console
-    participant NGX as nginx (:30443/:8443)<br/>proxy_request_buffering off
-    participant CP as ark-control-plane<br/>(64 KiB Streaming Proxy)
+    participant NGX as nginx (:30443/:8443)<br/>/ark.v1.ImageService/UploadImageChunk<br/>(client_max_body_size 5m, unbuffered)
+    participant CP as ark-control-plane<br/>(io.Pipe + 64 KiB Streaming)
     participant K8S as K8s API (ark-images)
     participant UP as cdi-uploadproxy (:443)
-    participant CDI as cdi-uploadserver / importer
+    participant CDI as cdi-uploadserver
 
-    UI->>CP: 1. ImageService.InitImageUpload(name, format, size, pool)
-    CP->>K8S: Create DataVolume (source.upload, bind.immediate=true) + DataSource
-    CP-->>UI: upload_path + single-use upload_session_token
-    UI->>NGX: 2. POST /api/v1/images/{id}/upload (Bearer JWT + Session Token)
-    NGX->>CP: Unbuffered HTTP/1.1 chunked stream
-    CP->>CP: Consume session token + Acquire uploadSem (max 2)<br/>Peek 36 KiB: magic-byte & QCOW2 virtual_size check
-    CP->>K8S: Wait UploadReady -> Create UploadTokenRequest
-    K8S-->>CP: Short-lived CDI JWT (status.token)
-    CP->>UP: POST /v1beta1/upload (TLS, 64 KiB io.CopyBuffer)
-    UP->>CDI: Stream & convert to raw Golden PVC
-    CP-->>UI: WatchImages stream (progress_pct 0..100% -> READY)
+    UI->>CP: 1. ImageService.InitImageUpload(name, format, expected_size_bytes, pool)
+    CP->>K8S: Create DataVolume (source.upload, bind.immediate=true, explicit storageClassName) + DataSource
+    CP-->>UI: upload_session_token + max_chunk_bytes (4 MiB) + expires_at
+    loop seq = 0 .. N-1 (ordered bounded chunks <= 4 MiB)
+        UI->>NGX: 2. ImageService.UploadImageChunk(image_id, token, seq, byte_offset, data)
+        NGX->>CP: ConnectRPC binary POST (unbuffered)
+        CP->>CP: Verify token, seq==next_seq, offset==bytes_received, len<=4MiB<br/>On seq=0: acquire uploadSem, check 36 KiB magic & QCOW2 virtual_size,<br/>Request UploadTokenRequest -> open io.Pipe() to cdi-uploadproxy
+        CP->>UP: Stream 64 KiB io.CopyBuffer over TLS /v1beta1/upload
+        UP->>CDI: Convert/write to Golden PVC
+        CP-->>UI: UploadImageChunkResponse(bytes_received, next_seq, progress_pct)
+    end
+    UI->>CP: 3. ImageService.CompleteImageUpload(image_id, token, total_chunks, total_bytes, sha256)
+    CP->>CP: Verify counts & SHA-256 -> close PipeWriter -> await DataSource Ready -> invalidate token
+    CP-->>UI: WatchImages stream (IMAGE_STATUS_READY)
 ```
 
-### 4.1 `ark-images` 전용 네임스페이스, `WaitForFirstConsumer` 데드락 방지, 교차 네임스페이스 클론 RBAC
+### 4.1 `ark-images` 전용 네임스페이스, 즉시 바인딩, 최소 권한 CDI 클론 RBAC
 
-1. **`WaitForFirstConsumer` 즉시 바인딩 필수 어노테이션**:
-   - `ark-os-image/bootstrap/stage-2-kubevirt/cdi.yaml`은 `HonorWaitForFirstConsumer`를 활성화하고 있으며 기본 `StorageClass/local-path`는 `volumeBindingMode: WaitForFirstConsumer`다.
-   - 소비자 VM 파드가 없는 골든 이미지 `DataVolume`을 그냥 만들면 `PendingFirstConsumer` 상태에서 영구 대기해 `cdi-uploadserver`와 `cdi-importer` 파드가 절대 뜨지 않는다.
-   - 따라서 `ark-images`에 생성하는 **모든 골든 이미지 `DataVolume`은 반드시 `metadata.annotations["cdi.kubevirt.io/storage.bind.immediate.requested"] = "true"`를 부착**한다.
-2. **교차 네임스페이스 CDI 클론 인가 (`datavolumes/source`)**:
-   - 테넌트 네임스페이스(`prod-core` 등)의 `VirtualMachine.spec.dataVolumeTemplates`가 `ark-images`의 `DataSource`를 클론할 때, CDI 웹훅은 요청 주체(`ServerSideDryRunner` Impersonation 사용자, Flux `kustomize-controller`, KubeVirt `virt-controller`)에 대해 `ark-images` 네임스페이스의 `cdi.kubevirt.io` `datavolumes/source` `create` 권한을 검사한다.
-   - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`(신규 파일)에 아래 매니페스트를 기본 배포한다:
+1. **`WaitForFirstConsumer` 데드락 방지 및 명시적 `storageClassName` 고정**:
+   - `CDI`는 `HonorWaitForFirstConsumer`를 활성화하고 있으며 기본 `local-path`는 `WaitForFirstConsumer`다. 소비자 파드가 없는 골든 이미지가 `PendingFirstConsumer`에 멈추지 않도록 `ark-images`에 생성하는 **모든 골든 `DataVolume`에 `metadata.annotations["cdi.kubevirt.io/storage.bind.immediate.requested"] = "true"`와 비어 있지 않은 명시적 `spec.storage.storageClassName`을 강제**한다.
+2. **최소 권한 교차 네임스페이스 CDI 클론 RBAC (`LeastPrivilegeCloneRBAC`)**:
+   - `system:authenticated`나 `system:serviceaccounts` 같은 와일드카드 그룹은 절대 바인딩하지 않는다. 임의의 테넌트 주체나 서비스 계정이 `ark-images`의 `datavolumes/source`를 직접 복제할 수 있으면 `ark-control-plane`의 `IMAGE_STATUS_READY` 사전 검사와 `active_clones` 참조 카운팅을 우회할 수 있기 때문이다.
+   - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`은 **오직 승인된 3개 컨트롤러 `ServiceAccount`만** `RoleBinding/ark-images/allow-tenant-clones`에 바인딩한다:
      ```yaml
      apiVersion: v1
      kind: Namespace
@@ -631,28 +1020,39 @@ sequenceDiagram
        kind: ClusterRole
        name: ark-cdi-image-cloner
      subjects:
-       - kind: Group
-         name: system:authenticated
-         apiGroup: rbac.authorization.k8s.io
-       - kind: Group
-         name: system:serviceaccounts
-         apiGroup: rbac.authorization.k8s.io
+       - kind: ServiceAccount
+         name: virt-controller
+         namespace: kubevirt
+       - kind: ServiceAccount
+         name: kustomize-controller
+         namespace: flux-system
+       - kind: ServiceAccount
+         name: ark-control-plane
+         namespace: ark-system
      ```
+   - `ServerSideDryRunner` 검증 시 테넌트 네임스페이스의 `VirtualMachine` 생성 권한은 기존처럼 요청자 Impersonation으로 검증하되, 교차 네임스페이스 `DataSource` 참조 가능 여부는 `ark-control-plane` 카탈로그 상태(`IMAGE_STATUS_READY`)와 자체 SA 권한으로 검증한다.
+   - **필수 RBAC 단위 테스트 및 라이브 클러스터 검증 게이트**:
+     - 매니페스트 정적 단위 테스트(`pkg/dagverify`): `allow-tenant-clones`의 `subjects`가 정확히 위 3개 `ServiceAccount`와 일치하고 `Group`(`system:authenticated`, `system:serviceaccounts`)이 `0`개인지 검증한다.
+     - 라이브 클러스터 `kubectl auth can-i` 검증 매트릭스:
+       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:kubevirt:virt-controller` → **`yes`**
+       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:flux-system:kustomize-controller` → **`yes`**
+       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:ark-system:ark-control-plane` → **`yes`**
+       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:prod-core:default` → **`no`**
 
 ### 4.2 3대 이미지 인제스트 경로 상세 계약
 
-#### 경로 (a) 브라우저 직접 파일 업로드 (`.qcow2`, `.img`, `.raw`, `.iso`)
-- **Nginx 무버퍼 대용량 스트리밍 설정 (`ark-web-console/nginx/default.conf.template`)**:
-  - `ark-web-console` 컨테이너는 `memory: 32Mi` 및 `emptyDir` `/var/cache/nginx` 위에서 동작하므로, 기존 `location ^~ /api/v1/` 앞에 업로드 전용 무버퍼 블록을 배치한다:
+#### 경로 (a) 계약 우선 청크 스트리밍 업로드 (`InitImageUpload` → `UploadImageChunk` → `CompleteImageUpload` / `AbortImageUpload`)
+- **Nginx ConnectRPC 바이너리 청크 라우트 (`ark-web-console/nginx/default.conf.template`)**:
+  - 비규격 REST `/api/v1/images/.../upload` 경로는 사용하지 않는다. ConnectRPC 표준 바이너리 절차 경로에 `5m` 본문 상한(`max_chunk_bytes = 4 MiB` + Protobuf 프레이밍 여유분)과 무버퍼 프록시를 적용한다:
     ```nginx
-    location ~ ^/api/v1/images/[^/]+/upload$ {
-        client_max_body_size 0;
+    location = /ark.v1.ImageService/UploadImageChunk {
+        client_max_body_size 5m;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_http_version 1.1;
         proxy_ssl_verify off;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
         proxy_pass ${ARK_CONTROL_PLANE_UPSTREAM};
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -661,87 +1061,76 @@ sequenceDiagram
         proxy_set_header Connection "";
     }
     ```
-- **컨트롤 플레인 스트리밍 프록시 (`pkg/images/upload.go`, `GOMEMLIMIT=48MiB` 보호)**:
-  1. **용량 산식 및 동시성 제한**:
-     - `--max-image-upload-bytes` (기본 `32 GiB`), 동시 업로드 세마포어 `maxUploadSlots = 2`.
+- **컨트롤 플레인 청크 세션 및 `io.Pipe()` 중계 (`pkg/images/upload.go`, `GOMEMLIMIT=48MiB` 보호)**:
+  1. **`InitImageUpload`**:
+     - `max_upload_bytes` (기본 `32 GiB`), `max_chunk_bytes = 4,194,304` (`4 MiB`), 세션 유휴 만료 `expires_at = now + 15m`(청크 수신 시 슬라이딩 갱신), 암호학적 랜덤 `upload_session_token`을 발급한다.
      - 할당 PVC 크기: `pvcGiB = max(req.VirtualDiskGib, ceil(float64(req.ExpectedSizeBytes)*1.15 / GiB), 1)`.
-  2. **단일 사용 세션 토큰 & 36 KiB 매직 헤더 선검증**:
-     - `POST /api/v1/images/{id}/upload`는 Bearer JWT 인증 + `X-Ark-Upload-Session` 헤더를 원자적으로 `CompareAndSwap` 소비하여 동일 이미지에 대한 중복 스트림을 원천 차단한다 (`ImageLifecycle.tla` `SingleUseUploadSession`).
-     - `http.MaxBytesReader(w, r.Body, session.MaxBytes)`로 상한을 강제하고, 최초 최대 `36,864` 바이트(`36 KiB`)만 읽어 포맷을 판별한다:
-       - `QCOW2`: 오프셋 `0..3 == "QFI\xfb"` 및 버전 `2|3`(`4..7`) 확인 + 오프셋 `24..31`의 Big-Endian `uint64` 가상 디스크 크기가 할당된 `pvcGiB`를 초과하면 수십 GiB 전송 전에 **즉시 `422 VIRTUAL_SIZE_EXCEEDS_DISK`로 거절 및 정리**!
-       - `ISO`: 오프셋 `0x8001`(`32769`) `"CD001"` 또는 UDF `"BEA01"` 확인.
-       - `RAW` / `IMG`: HTML/XML/JSON 에러 텍스트 및 ELF 실행 바이너리(`0x7f 'E' 'L' 'F'`)를 거부하고 디스크 이미지/압축 스트림(`.gz` `1f 8b`, `.xz` `fd 37 7a 58 5a 00`) 허용.
-  3. **CDI `UploadTokenRequest` 및 `64 KiB` 고정 청크 중계**:
-     - `DataVolume/<id>`의 `UploadReady`(`cdi.kubevirt.io/storage.pod.ready == "true"`)를 최대 `45s` Watch한 뒤 `upload.cdi.kubevirt.io/v1beta1` `UploadTokenRequest`를 생성해 `status.token`을 획득한다.
-     - `https://cdi-uploadproxy.cdi.svc.cluster.local:443/v1beta1/upload`로 내부 TLS 스트림(`Secret/cdi/cdi-uploadproxy-signer-bundle` 또는 클러스터 CDI CA 검증, `Authorization: Bearer <token>`)을 열고 고정 `64 KiB` 슬라이스 하나만 재사용하는 `io.CopyBuffer`로 중계한다 (업로드당 힙 사용량 `< 128 KiB`).
-     - 바이트 카운터가 `1%` 또는 `500ms` 간격으로 `Store`의 `progress_pct`를 갱신해 `WatchImages` 구독자에게 실시간 푸시한다.
-  4. **연결 끊김 · 타임아웃 · 실패 시 무고아(Zero-Orphan) 정리**:
-     - 브라우저 연결 해제(`r.Context().Done()`), 크기 초과, 매직 헤더 불일치, `cdi-uploadproxy` 오류, 또는 `InitImageUpload` 후 `15m` 내 미전송 타임아웃 발생 시 즉시 업스트림 스트림을 취소하고 미완성 `DataVolume/<id>` 및 `PVC/<id>`를 삭제해 디스크 누수를 `0`으로 유지한다 (`NoOrphanUploadOrFailedVolumes`).
+  2. **`UploadImageChunk` (`OrderedBoundedChunkUpload`)**:
+     - 세션별 배타적 뮤텍스 아래에서 (a) 토큰 유효성·만료·요청자 바인딩, (b) **`req.SequenceNumber == session.nextSeq`** (순서 역전·누락·재전송 청크 즉시 `INVALID_ARGUMENT: CHUNK_SEQUENCE_MISMATCH` 거부), (c) **`req.ByteOffset == session.bytesReceived`** (`CHUNK_OFFSET_MISMATCH` 거부), (d) `0 < len(req.Data) <= max_chunk_bytes` 및 누적 바이트 상한을 검증한다.
+     - 최초 청크(`sequence_number == 0`, 또는 초기 `36 KiB` 헤더 누적 시점)에서 동시 업로드 세마포어(`maxUploadSlots = 2`)를 획득하고 포맷 매직 바이트 및 `QCOW2` 헤더 가상 디스크 크기(`offset 24..31` Big-Endian `uint64 <= pvcGiB`)를 선검증한다(초과 시 `VIRTUAL_SIZE_EXCEEDS_DISK`로 즉시 중단 및 정리).
+     - `DataVolume/<id>`의 `UploadReady` 확인 후 `UploadTokenRequest`를 발급받고, 백그라운드 고루틴이 `io.Pipe()`의 `PipeReader`를 고정 `64 KiB` `io.CopyBuffer`로 `https://cdi-uploadproxy.cdi.svc.cluster.local:443/v1beta1/upload`에 스트리밍한다. 각 `UploadImageChunk` 호출은 증분 `sha256.Hash`를 갱신하며 `PipeWriter`에 기록한다.
+  3. **`CompleteImageUpload`**:
+     - `total_chunks == session.nextSeq`, `total_bytes == session.bytesReceived`(`expected_size_bytes > 0`이면 정확히 일치), 선택적 `sha256_checksum` 해시 일치를 확인한 뒤 `PipeWriter.Close()`로 업스트림 전송을 마감하고, `cdi-uploadproxy` `200 OK` 및 `DataSource` `Ready=True` 도달 후 세션 토큰을 폐기·세마포어를 반납하며 `IMAGE_STATUS_READY`로 전환한다.
+  4. **`AbortImageUpload` 및 유휴 타임아웃 스위퍼 (`NoOrphanUploadOrFailedVolumes`)**:
+     - 명시적 `AbortImageUpload` 호출, 매직 바이트·체크섬 불일치, `cdi-uploadproxy` 실패, 또는 `15m` 유휴 만료 시 `PipeWriter.CloseWithError`로 스트림을 즉시 끊고 토큰 폐기·세마포어 해제와 함께 미완성 `DataVolume/<id>` 및 `PVC/<id>`를 삭제한다.
 
-#### 경로 (b) HTTP/HTTPS URL 임포트 (`CreateImageFromUrl`) 및 홈랩 SSRF 방어 정책
-- CDI `cdi-importer` 파드는 클러스터 내부 네트워크에서 URL을 직접 다운로드하므로 **엄격한 3계층 SSRF 검증기(`pkg/images/ssrf.go`)**를 거친다 (호스트명 DNS 해석 결과의 **모든 IPv4/IPv6 주소**에 대해 검사):
+#### 경로 (b) 컨트롤 플레인 고정 IP URL 임포트 (`CreateImageFromUrl`) — 리다이렉트·DNS 리바인딩·CDI 우회 원천 차단
+- **CDI `source.http` 전면 제거**:
+  - CDI `cdi-importer` 파드가 외부 URL을 직접 다운로드하는 `source.http` `DataVolume`은 **어떤 경로에서도 생성하지 않는다** (`dvSourceKind != "DirectHTTP"`).
+  - 대신 `CreateImageFromUrl`은 `ark-images`에 **`source.upload` `DataVolume`**을 생성하고, `ark-control-plane` 내부 보안 다운로더(`pkg/images/url_import.go`)가 직접 바이트를 받아 `64 KiB` 버퍼로 `cdi-uploadproxy`에 스트리밍한다.
+- **연결 시점 고정 IP `DialContext` + 홉별 `CheckRedirect` (`NoBlockedTargetEverDialed`)**:
+  1. **커스텀 `DialContext` (DNS 리바인딩 차단)**:
+     - 연결 시마다 `LookupIPAddr`로 얻은 **모든 IPv4/IPv6 주소**를 아래 3계층 SSRF 정책으로 검사하고, 통과한 **검증된 IP 리터럴(`net.JoinHostPort(verifiedIP.String(), port)`)로 TCP 소켓을 직접 연결**한다(TLS SNI `ServerName`은 검증된 원본 호스트명으로 고정). 사전 검증과 실제 소켓 연결 사이에 두 번째 DNS 조회가 존재하지 않으므로 DNS 리바인딩 공격이 원천 차단된다.
+  2. **커스텀 `CheckRedirect` (리다이렉트 SSRF 차단)**:
+     - 최대 **5홉**까지만 허용하며(`> 5`홉 시 `SSRF_TOO_MANY_REDIRECTS`), **매 리다이렉트 홉마다** 스킴(`https://` 기본, `http://`는 `--image-import-allow-http=true`일 때만 허용하며 비허용 `https -> http` 다운그레이드 차단), 금지 호스트 접미사(`*.cluster.local`, `*.svc`, `localhost`), 허용 포트을 재검증하고 교차 오리진 민감 헤더를 제거한 뒤 다시 고정 IP `DialContext`를 통과시킨다. 차단 대상이 한 홉이라도 감지되면 소켓 연결 전에 즉시 중단하고 부분 `DataVolume`/`PVC`를 회수한다.
+  3. **심층 방어 `NetworkPolicy` (`cdi` 네임스페이스)**:
+     - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`에 `cdi` 네임스페이스 `cdi-importer` 파드의 메타데이터(`169.254.0.0/16`) 및 임의 외부 이그레스를 차단하는 `NetworkPolicy`를 함께 배포해 CDI 직접 우회 경로를 네트워크 계층에서도 봉쇄한다.
 
-| 등급 | 대상 IP / 도메인 / 포트 범위 | 정책 (`v0.4.0`) |
+| 등급 | 대상 IP / 도메인 / 포트 범위 | 정책 (`v0.4.0` 모든 홉·모든 해석 IP 공통 적용) |
 | :--- | :--- | :--- |
-| **Tier 0 — 무조건 영구 차단** | • 클라우드 메타데이터·링크로컬: `169.254.0.0/16` (`169.254.169.254` 포함!), `fe80::/10`<br>• 루프백·미지정: `127.0.0.0/8`, `::1/128`, `0.0.0.0/8`<br>• K8s 내부 대역: Pod `10.244.0.0/16`, Service `10.96.0.0/12`, Kube-OVN Join `100.64.0.0/16`<br>• 클러스터 내부 도메인: `*.cluster.local`, `*.svc`, `localhost`<br>• 클러스터 소속 모든 `Node.InternalIP` (예: `192.168.200.72`의 `:6443`, `:50000`, `:10250`, `:30443`) | **어떤 플래그로도 허용 불가 (`SSRF_BLOCKED_TARGET`)** (`ImageLifecycle.tla` `SSRFMetadataNeverImported`) |
-| **Tier 1 — 홈랩 사설 LAN (RFC1918 / ULA)** | `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8` (단 Tier 0 대역과 클러스터 노드 자체 IP 제외), 포트 `80/443/8000/8080/8443` | `--image-import-allow-private-lan=true`(홈랩 설치 프로필 기본 활성화, 또는 `--image-import-allowed-cidrs` 명시 CIDR)일 때만 허용 (사내 Proxmox/NAS 로컬 미러 지원) |
-| **Tier 2 — 공인 글로벌 유니캐스트** | 공식 클라우드 이미지 서버 (`cloud-images.ubuntu.com`, `cloud.debian.org`, `download.fedoraproject.org` 등) | `https://` 기본 허용 (`http://`는 `--image-import-allow-http=true`일 때만 허용) |
+| **Tier 0 — 무조건 영구 차단** | • 클라우드 메타데이터·링크로컬: `169.254.0.0/16` (`169.254.169.254` 포함), `fe80::/10`<br>• 루프백·미지정·멀티캐스트: `127.0.0.0/8`, `::1/128`, `0.0.0.0/8`, `224.0.0.0/4`, `ff00::/8`<br>• K8s 내부 대역: Pod `10.244.0.0/16`, Service `10.96.0.0/12`, Kube-OVN Join `100.64.0.0/16`<br>• 클러스터 내부 도메인: `*.cluster.local`, `*.svc`, `localhost`<br>• 클러스터 소속 모든 `Node.InternalIP` (`:6443`, `:50000`, `:10250`, `:30443` 등 전 포트) | **어떤 플래그·리다이렉트로도 연결 불가 (`SSRF_BLOCKED_TARGET`)** (`NoBlockedTargetEverDialed`) |
+| **Tier 1 — 홈랩 사설 LAN (RFC1918 / ULA)** | `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8`, `fc00::/7` (단 Tier 0 대역과 모든 클러스터 `Node.InternalIP` 제외), 포트 `80/443/8000/8080/8443` | `--image-import-allow-private-lan=true`(홈랩 프로필) 또는 `--image-import-allowed-cidrs` 일치 시에만 허용 |
+| **Tier 2 — 공인 글로벌 유니캐스트** | 공식 클라우드 이미지 미러 (`cloud-images.ubuntu.com`, `cloud.debian.org`, `download.fedoraproject.org` 등) | `https://` 기본 허용 (`http://`는 `--image-import-allow-http=true`일 때만 허용) |
 
 #### 경로 (c) OCI `containerDisk` 카탈로그 등록 (`RegisterOciImage`)
 - `ark-images` 네임스페이스에 `ConfigMap/img-oci-<id>`(`labels: {"ark.cloud/catalog-image": "true"}`)를 생성하며 생성 즉시 `IMAGE_STATUS_READY`(`progress_pct = 100`)가 된다.
-- UI 드로어에서 1클릭 등록 가능한 공식 프리셋 4종:
+- UI 드로어 1클릭 공식 프리셋 4종:
   - `quay.io/kubevirt/cirros-container-disk-demo:latest` (`CirrOS 0.6`, `min_disk_gib: 1`)
   - `quay.io/containerdisks/ubuntu:24.04` (`Ubuntu 24.04 LTS`, `min_disk_gib: 10`)
   - `quay.io/containerdisks/debian:12` (`Debian 12 Bookworm`, `min_disk_gib: 10`)
   - `quay.io/containerdisks/fedora:44` (`Fedora Cloud`, `min_disk_gib: 10`)
 
-### 4.3 VM 부팅 통합 (`dataVolumeTemplates`) 및 무평문 `cloudInitNoCloud` Secret 계약
+### 4.3 VM 부팅 통합 (`dataVolumeTemplates`) 및 불변 버전 `cloudInitNoCloud` Secret · 안전 GC 계약
 
-1. **`BuildVirtualMachineYAML`(`pkg/adapters/manifests.go`) 3가지 이미지 부팅 분기**:
+1. **`BuildVirtualMachineYAML`(`pkg/adapters/manifests.go`) 이미지 부팅 분기 (직접 `source.http` 무방출)**:
    - **분기 1 (`spec.image_id` -> `Upload`/`URL` 골든 이미지)**:
-     - `Validator.preflightWorkload`가 `image.Status == IMAGE_STATUS_READY`임을 강제하며(`UPLOADING`/`IMPORTING`/`FAILED` 시 `IMAGE_NOT_READY` 거부), `bootDiskGiB = max(spec.boot_disk_gib, image.MinDiskGib, image.VirtualDiskGib, 10)`, `bootPool = spec.boot_storage_pool` (비어 있으면 현재 기본 `StoragePool`)을 결정한다.
-     - 일반 디스크 이미지(`QCOW2`/`RAW`/`IMG`)인 경우 `VirtualMachine.spec.dataVolumeTemplates`에 `sourceRef: {kind: "DataSource", name: image.Name, namespace: "ark-images"}`를 방출하고 `bootdisk`(`bootOrder: 1`, `bus: virtio`)로 마운트한다.
-     - 설치용 `ISO` 이미지인 경우 `cdrom` 볼륨(`cdrom: {bus: "sata"}`, `bootOrder: 1`)으로 클론된 ISO를 물리고 빈 루트 `DataVolume`(`source.blank: {}`, `<vm>-root`, `bootOrder: 2`, `bus: virtio`)을 함께 생성해 VNC 콘솔에서 OS 설치가 가능하게 한다.
-   - **분기 2 (`spec.image_id` -> `OCI` 카탈로그 또는 일반 OCI `spec.image_ref`)**:
+     - `Validator.preflightWorkload`가 `image.Status == IMAGE_STATUS_READY`임을 강제하며(`IMAGE_NOT_READY` 거부), `bootDiskGiB = max(spec.boot_disk_gib, image.MinDiskGib, image.VirtualDiskGib, 10)` 및 **명시적 비공백 `bootPool = nonEmpty(spec.boot_storage_pool, gitDefaultPool)`**을 확정한다.
+     - 디스크 이미지(`QCOW2`/`RAW`/`IMG`)는 `VirtualMachine.spec.dataVolumeTemplates`에 `sourceRef: {kind: "DataSource", name: image.Id, namespace: "ark-images"}`와 명시적 `storage.storageClassName: bootPool`을 방출한다.
+     - 설치용 `ISO` 이미지는 클론된 ISO를 `cdrom`(`bootOrder: 1`, `bus: sata`)으로 마운트하고 빈 루트 `DataVolume`(`source.blank: {}`, `<vm>-root`, 명시적 `storageClassName: bootPool`, `bootOrder: 2`, `bus: virtio`)을 함께 생성한다.
+   - **분기 2 (`spec.image_id` -> `OCI` 카탈로그 또는 OCI 레지스트리 `spec.image_ref`)**:
      - 기존과 100% 호환되는 `containerDisk: {image: resolvedOciRef}`를 방출한다.
-   - **분기 3 (`spec.image_ref`에 `https://` 또는 허용된 `http://` 직접 URL 입력)**:
-     - 동일한 `ssrf.ValidateImportURL` 검증 후 `VirtualMachine.spec.dataVolumeTemplates`에 `source.http.url`을 직접 방출한다.
-2. **무평문 `cloudInitNoCloud` Kubernetes Secret 격리 계약 (`NoPlaintextCloudInitInGit`)**:
-   - **절대 금지**: `state.git`의 `manifest.yaml`, Git 커밋 메시지/트레일러, `ActivityEvent`, `GhostBlueprintPreview` 어디에도 비밀번호 평문이나 해시를 기록하지 않는다.
-   - **실행 순서**:
-     1. `ValidateTransaction` / `DryRun`: `cloud_init`이 지정되면 메모리에서 `#cloud-config`를 조합해 `Secret/<tenant>/<vm>-cloudinit`에 대해 **`DryRun: []string{metav1.DryRunAll}`** 검증만 수행한다.
-     2. `CommitTransaction` / `CreateWorkload`:
-        - 사용자가 입력한 `password`를 Go 서버 메모리에서 즉시 랜덤 16바이트 솔트 기반 **SHA-512 crypt(`$6$<salt>$<hash>`)**로 단방향 해시하여 `#cloud-config`를 생성한다(클러스터 `Secret` 내부와 게스트 `/var/lib/cloud`에조차 평문 비밀번호가 남지 않는다!):
-          ```yaml
-          #cloud-config
-          users:
-            - default
-            - name: ubuntu
-              sudo: ALL=(ALL) NOPASSWD:ALL
-              shell: /bin/bash
-              lock_passwd: false
-              passwd: "$6$rounds=656000$<salt>$<sha512crypt>"
-              ssh_authorized_keys:
-                - ssh-ed25519 AAAAC3Nza...
-          ssh_pwauth: true
-          ```
-        - K8s API에 `Secret/<tenant>/<vm>-cloudinit` (`type: Opaque`, **`data.userdata`** 소문자 키 고정, `annotations: {"kustomize.toolkit.fluxcd.io/prune": "disabled"}`)을 Upsert한다 (신규 테넌트면 `Namespace/<tenant>` 선행 보장; 커밋 실패 시 보상 삭제).
-        - `state.git`에 기록되는 `VirtualMachine` YAML에는 오직 `secretRef`만 포함한다:
-          ```yaml
-          volumes:
-            - name: bootdisk
-              dataVolume:
-                name: web-vm-01-boot
-            - name: cloudinitdisk
-              cloudInitNoCloud:
-                secretRef:
-                  name: web-vm-01-cloudinit
-          ```
-        - `DeleteWorkload` 및 `BatchWatchdog` 생성 롤백 시 `<vm>-cloudinit` Secret도 함께 정리한다.
+   - **분기 3 (UI `From URL` 원스텝 워크플로 — 카탈로그 경유 강제)**:
+     - `VirtualMachine.spec.dataVolumeTemplates`에는 **절대 `source.http`를 방출하지 않는다**(백엔드 `Validator`는 `spec.image_ref`에 원시 `http://`·`https://` URL이 직접 들어오면 `URL_IMAGE_MUST_IMPORT_FIRST`로 거부). UI에서 URL 부팅을 선택하면 `ImageService.CreateImageFromUrl`로 카탈로그에 먼저 안전 인제스트(`NoBlockedTargetEverDialed`)하고 `IMAGE_STATUS_READY` 도달 즉시 해당 `image_id` `DataSource`를 클론해 VM을 생성한다.
+2. **쓰기 전용 `CloudInitInput` 및 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` + 안전 GC (`NoUnapprovedCloudInitExposed`, `NoReferencedSecretDeleted`, `NoPlaintextCloudInitInGit`)**:
+   - **타입 수준 비밀번호 유출 차단**:
+     - 비밀번호는 쓰기 요청 전용 메시지 `CreateWorkloadRequest.cloud_init_input` / `UpdateWorkloadRequest.cloud_init_input`(`CloudInitInput`)에만 존재한다.
+     - 조회·목록·스트림 메시지(`WorkloadSpec.cloud_init` `CloudInitReference`)에는 `username`, `ssh_authorized_keys`, `secret_name`, `password_configured`만 존재하고 `password` 필드 자체가 없으므로 직렬화 유출이 구조적으로 불가능하다.
+   - **불변 버전 Secret 선행 생성 → Git 커밋 → 무참조 버전 전용 GC 프로토콜**:
+     1. **`PrepareCloudInitSecret` (불변 버전 생성)**:
+        - 고정 이름 `<vm>-cloudinit`을 덮어쓰지 않는다! 입력된 비밀번호를 서버 메모리에서 랜덤 16바이트 솔트 기반 **SHA-512 crypt(`$6$rounds=656000$<salt>$<hash>`)**로 단방향 해시하여 `#cloud-config`를 조합하고, 콘텐츠 해시 접미사가 붙은 새 버전 이름 **`Secret/<tenant>/<vm>-cloudinit-<ver>`**(예: `web-vm-01-cloudinit-v1-9f82c1a4`)를 **`immutable: true`**, `data.userdata` 소문자 키, `labels: {"ark.cloud/workload": "<vm>", "ark.cloud/cloudinit-secret": "true"}`, `annotations: {"kustomize.toolkit.fluxcd.io/prune": "disabled"}`로 먼저 생성한다(`ValidateTransaction` 시에는 `DryRunAll`만 수행).
+     2. **`CommitVmCloudInit` (Git 참조 전환)**:
+        - `gitengine.Lease` 아래에서 `state.git`의 `VirtualMachine` 매니페스트 `cloudInitNoCloud.secretRef.name`이 새 불변 버전 `<vm>-cloudinit-<ver>`를 가리키도록 커밋한다(평문·해시 Git 기록 `0`바이트).
+     3. **`FailVmCloudInitCommit` (커밋 실패 시 기존 VM 100% 무오염 보존)**:
+        - 만약 `PrepareCloudInitSecret` 이후 Git Lease 충돌이나 I/O 오류로 Git 커밋이 실패하더라도, 기존 버전 `<vm>-cloudinit-<ver_old>`는 `immutable: true`로 전혀 수정되지 않았고 `state.git` 및 라이브 `VirtualMachine`/`VMI`도 여전히 `<ver_old>`를 가리키므로 기존 VM이 재부팅되어도 미승인 `cloud-init` 설정이 절대 노출되지 않는다(`NoUnapprovedCloudInitExposed`).
+     4. **`GcUnreferencedCloudInitSecret` (이중 참조 확인 기반 안전 회수)**:
+        - 컨트롤 플레인 GC는 `ark.cloud/cloudinit-secret=true` Secret 중 아래 **세 조건을 모두 만족하는 무참조 버전만** 삭제한다(`NoReferencedSecretDeleted`):
+          - `secret.Name != vmGitSecretRef` (`state.git` `HEAD` 매니페스트가 참조하지 않음),
+          - `secret.Name != vmLiveSecretRef` (라이브 K8s `VirtualMachine` 및 실행/종료 중인 `VirtualMachineInstance`가 참조하지 않음),
+          - 현재 진행 중인 `Prepare -> Commit` 트랜잭션 슬롯에 속하지 않음(커밋 실패 시 즉시 슬롯 해제되어 회수 가능, VM 완전 삭제 및 라이브 VMI 소멸 시 모든 버전 회수).
 
 ---
 
-## 5. Pillar 2 상세 설계 — Day-2 스토리지 백엔드 & 풀 관리 (Stage 1)
+## 5. Pillar 2 상세 설계 — Day-2 스토리지 백엔드, 비원자 기본 풀 전환 & 2단계 풀 드레인 (Stage 1)
 
 ### 5.1 Flux 소유권 아키텍처 및 Talos `v1.9.5` CSI PSA 보강
 
@@ -755,106 +1144,133 @@ flowchart TD
     end
 
     subgraph STATE["Internal Bare Repo: state.git (ark-control-plane)"]
-        INFRA["Kustomization/ark-storage-infra<br/>(path: ./storage/infra, prune: true, wait: false)<br/>- 4 CSI HelmReleases (suspend true/false)<br/>- ConfigMap/local-path-config (Override)<br/>- All StorageClasses (is-default-class atomic)<br/>- Disk Claim ConfigMaps"]
-        CLUSTERS["Kustomization/ark-storage-clusters<br/>(path: ./storage/clusters, dependsOn: ark-storage-infra,<br/>prune: true, wait: false, retryInterval: 15s)<br/>- CephCluster + CephBlockPool + CephFilesystem<br/>- Longhorn Node Disk Specs"]
+        INFRA["Kustomization/ark-storage-infra<br/>(path: ./storage/infra, prune: true, wait: false)<br/>- 4 CSI HelmReleases (suspend true/false)<br/>- ConfigMap/local-path-config (Override)<br/>- All StorageClasses (draining / default annotations)<br/>- Stable-ID Disk Claim ConfigMaps"]
+        CLUSTERS["Kustomization/ark-storage-clusters<br/>(path: ./storage/clusters, dependsOn: ark-storage-infra,<br/>prune: true, wait: false, retryInterval: 15s)<br/>- CephCluster (by-id fullpath) + CephBlockPool<br/>- Longhorn Node Disk Specs"]
         INFRA --> CLUSTERS
     end
 
     LP_SEED -.->|"Stage 1 최초 생성만 수행<br/>이후 존재 시 100% 스킵"| INFRA
 ```
 
-1. **Talos `v1.9.5` CSI 네임스페이스 `privileged` PSA 레이블 필수 보강 (`ark-os-image`)**:
-   - 현재 `v0.3.2`의 `bootstrap/stage-1-csi-git/adapters/{csi-driver-nfs,democratic-csi,longhorn,rook-ceph}/*.yaml`에는 `pod-security.kubernetes.io/enforce: privileged`가 빠져 있어, 어댑터를 켜는 순간 Talos 기본 `baseline` PSA가 모든 CSI 노드 DaemonSet(`privileged: true`, 호스트 마운트 전파)을 거부한다.
-   - 4개 CSI `Namespace` 모두에 `pod-security.kubernetes.io/{enforce,audit,warn}: privileged`와 `kustomize.toolkit.fluxcd.io/prune: disabled`를 추가한다.
+1. **Talos `v1.9.5` CSI 네임스페이스 `privileged` PSA 레이블 보강 (`ark-os-image`)**:
+   - 4개 대기 CSI `Namespace`(`csi-nfs`, `democratic-csi`, `longhorn-system`, `rook-ceph`) 모두에 `pod-security.kubernetes.io/{enforce,audit,warn}: privileged`와 `kustomize.toolkit.fluxcd.io/prune: disabled`를 부여한다.
 2. **`state.git` 디렉터리 레이아웃 (`./storage/`)**:
    ```text
    storage/
      infra/
        backends/
-         local-path-config.yaml     # ConfigMap/local-path-storage/local-path-config (prune: disabled)
-         csi-driver-nfs.yaml        # HelmRelease/csi-nfs/csi-driver-nfs (prune: disabled)
-         democratic-csi.yaml        # HelmRelease/democratic-csi/democratic-csi (prune: disabled)
-         longhorn.yaml              # HelmRelease/longhorn-system/longhorn (prune: disabled)
-         rook-ceph.yaml             # HelmRelease/rook-ceph/rook-ceph (prune: disabled)
+         local-path-config.yaml               # ConfigMap/local-path-storage/local-path-config (prune: disabled)
+         csi-driver-nfs.yaml                  # HelmRelease/csi-nfs/csi-driver-nfs (prune: disabled)
+         democratic-csi.yaml                  # HelmRelease/democratic-csi/democratic-csi (prune: disabled)
+         longhorn.yaml                        # HelmRelease/longhorn-system/longhorn (prune: disabled)
+         rook-ceph.yaml                       # HelmRelease/rook-ceph/rook-ceph (prune: disabled)
        pools/
-         local-path.yaml            # StorageClass/local-path (prune: disabled)
-         <pool-name>.yaml           # Day-2 StorageClass (삭제 시 ark-storage-infra가 자동 prune!)
+         local-path.yaml                      # StorageClass/local-path (prune: disabled)
+         <pool-name>.yaml                     # Day-2 StorageClass (2단계 드레인 검증 후 제거 시 자동 prune)
        claims/
-         <node>--<disk-id>.yaml     # HCI 물리 디스크 상호배제 클레임 ConfigMap
+         <node>--<stable-id-sha256-12>.yaml   # 안정 식별자 기반 HCI 물리 디스크 상호배제 클레임
      clusters/
        .gitkeep
-       rook-ceph-cluster.yaml       # CephCluster/rook-ceph/rook-ceph (Rook 활성화 시 생성)
-       rook-ceph-pool-<name>.yaml   # CephBlockPool / CephFilesystem
+       rook-ceph-cluster.yaml                 # CephCluster/rook-ceph/rook-ceph (by-id/by-path fullpath 전용)
+       rook-ceph-pool-<name>.yaml             # CephBlockPool / CephFilesystem
    ```
-3. **`EnsureStorageInfraSeed` 무중단 부트스트랩/마이그레이션 (`ark-control-plane` 기동 시 1회 멱등 실행)**:
-   - `state.git`에 `storage/infra/pools/local-path.yaml`이 아직 없으면 현재 클러스터의 라이브 `StorageClass/local-path`, `ConfigMap/local-path-config`, 4개 `HelmRelease` 상태를 읽어(없으면 기본값 `suspend: true`, `local-path` `is-default-class: "true"`) 라이브 오브젝트에 `kustomize.toolkit.fluxcd.io/prune: disabled`를 먼저 패치한 뒤 `./storage/infra/**` 초기 커밋을 생성한다.
-4. **`FluxNotifier` 및 `Receiver/ark-tenant-webhook` 동기화**:
-   - `ark-os-image/bootstrap/stage-3-ark-core/receiver.yaml`에 `Kustomization/ark-storage-infra`와 `Kustomization/ark-storage-clusters`를 추가하고, `Receiver/ark-tenant-webhook` 타겟을 `[GitRepository/ark-state-git, Kustomization/ark-tenants, Kustomization/ark-storage-infra, Kustomization/ark-storage-clusters]` 4개로 확장한다 (`ark-static-infra`는 여전히 철저히 제외!).
-   - `FluxNotifier.Notify`는 커밋된 `paths`에 `storage/`가 포함되면 `GitRepository/ark-state-git` → `Kustomization/ark-storage-infra`(및 `storage/clusters/` 포함 시 `Kustomization/ark-storage-clusters`)에 `reconcile.fluxcd.io/requestedAt` 어노테이션을 즉시 패치한다.
+3. **`EnsureStorageInfraSeed` 무중단 마이그레이션 & `FluxNotifier` 확장**:
+   - `ark-control-plane` 기동 시 `storage/infra/pools/local-path.yaml`이 아직 없으면 라이브 `StorageClass/local-path`, `ConfigMap/local-path-config`, 4개 `HelmRelease`에 `kustomize.toolkit.fluxcd.io/prune: disabled`를 먼저 스탬핑한 뒤 `./storage/infra/**` 초기 시드 커밋을 기록한다.
+   - `Receiver/ark-tenant-webhook` 및 `Role/ark-flux-kustomization-reader`는 `[ark-tenants, ark-storage-infra, ark-storage-clusters]`만 대상으로 확장한다(`ark-static-infra` 제외 유지).
 
-### 5.2 백엔드·풀 생성/편집/원자적 기본 풀 전환 및 안전 가드
+### 5.2 백엔드·외부 풀·비원자 기본 풀 전환 대응 및 2단계 무강제(`No-Force`) 풀 드레인 삭제
 
 1. **대기 CSI 원클릭 활성화/일시중지 (`SetStorageBackendEnabled`)**:
-   - `storage/infra/backends/<id>.yaml`의 `spec.suspend`를 `false`/`true`로 전환 커밋한다.
-   - `ClusterSyncer`가 `HelmRelease`(`helm.toolkit.fluxcd.io/v2`), `CSIDriver`(`storage.k8s.io/v1`), 백엔드 네임스페이스 파드 Ready 수를 실시간 감시해 `STANDBY` → `ACTIVATING` → `READY` (오류 시 `DEGRADED`)를 `WatchStorageBackends`로 스트리밍한다.
-2. **외부 스토리지 풀**:
-   - **NFS (`csi-driver-nfs`)**: `csi-driver-nfs`가 `STANDBY`이면 같은 Git 커밋에서 자동으로 `suspend: false`로 깨우고, `server`(Tier 0 SSRF/루프백/메타데이터 차단), `share`(`/`로 시작, `..` 금지), `mount_options`(화이트리스트: `nfsvers=4.1`, `nfsvers=4.2`, `nfsvers=3`, `hard`, `soft`, `noatime`, `nodiratime`, `tcp`, `nolock`, `rsize=<int>`, `wsize=<int>`, `timeo=<int>`, `retrans=<int>`)를 검증한 뒤 `provisioner: nfs.csi.k8s.io` `StorageClass`를 커밋한다.
-   - **iSCSI / SAN (`democratic-csi`)**: CHAP 비밀번호·TrueNAS API 키·SSH 개인키가 포함된 `driver-config-file.yaml`은 **절대 `state.git`에 커밋하지 않고** `Secret/democratic-csi/<pool>-driver-config`(`kustomize.toolkit.fluxcd.io/prune: disabled`)에 직접 기록하며, `HelmRelease/democratic-csi`에는 `driver.existingConfigSecret` 참조와 `StorageClass`(`provisioner: org.democratic-csi.iscsi`)만 Git에 커밋한다.
-3. **`local-path` 노드 경로 편집 (`UpdateStoragePool` / `CreateStoragePool`)**:
-   - 허용 경로 접두사: `/var/lib/...` 또는 `/var/mnt/...` 하위의 정규화된 절대 경로만 허용하며, Talos/K8s 핵심 시스템 경로(`/var/lib/etcd`, `/var/lib/kubelet`, `/var/lib/containerd`, `/var/lib/cni`, `/var/lib/openvswitch`, `/var/lib/ovs-config`, `/var/lib/rook`)와의 상위·하위 중첩을 거부한다.
-   - `storage/infra/backends/local-path-config.yaml`을 갱신하면 `local-path-provisioner`가 볼륨 마운트 변경을 자동 감지해 무재시작 반영한다.
-4. **원자적 `DEFAULT` StorageClass 전환 (`SetDefaultStoragePool`)**:
-   - 전환 대상 풀의 백엔드가 `STORAGE_BACKEND_STATUS_READY`인지 확인한 뒤, **`gitengine.Lease` 아래 단일 커밋**에서 `./storage/infra/pools/*.yaml` 전체를 순회해 대상 풀에만 `storageclass.kubernetes.io/is-default-class: "true"`, 기존 기본 풀을 포함한 나머지 모든 풀에 명시적으로 `"false"`를 기록한다 (`ExactlyOneDefaultPool`).
-   - 기존 `PVC/ark-system/ark-state-git`(`10Gi`)과 `PVC/ark-system/ark-tls-ca`(`1Gi`)는 이미 `local-path` PV에 바인딩되어 있고 `local-path-provisioner`는 상시 활성(`system_protected: true`)이므로 100% 무영향 보존된다 (`SystemPVCsAlwaysPreserved`).
-5. **삭제·일시중지 보호 가드 (`ActivePVCsBlockDeleteAndSuspend`)**:
-   - `local-path` 백엔드 비활성화 및 `local-path` 풀 삭제는 무조건 거부(`PROTECTED_SYSTEM_BACKEND` / `PROTECTED_SYSTEM_POOL`).
-   - 현재 `default_pool == true`인 풀 삭제 거부(`CANNOT_DELETE_DEFAULT_POOL` — 다른 풀로 기본 풀 전환 후 삭제).
-   - 전체 네임스페이스(`ark-system`, `ark-images`, 모든 테넌트)의 PVC 중 `spec.storageClassName == poolName`인 PVC가 1개라도 있으면 `force=false`일 때 `POOL_HAS_ACTIVE_PVCS`로 삭제를 거부하며(`ark-system` PVC가 물린 경우 `force=true`여도 거부), 백엔드 일시중지 역시 소속 풀이나 바인딩된 PVC, 클레임된 HCI 디스크가 남아 있으면 거부한다.
+   - `storage/infra/backends/<id>.yaml`의 `spec.suspend`를 전환 커밋하고 `WatchStorageBackends`로 `STANDBY -> ACTIVATING -> READY / DEGRADED`를 실시간 스트리밍한다. 소속 풀(`Active`/`Draining`), 바인딩/대기 PVC, 또는 클레임된 HCI 디스크가 하나라도 있으면 일시중지를 거부한다.
+2. **외부 스토리지 풀 (NFS & iSCSI) 및 `local-path` 경로 편집**:
+   - **NFS (`csi-driver-nfs`)**: Tier 0 SSRF/루프백/클러스터 노드 차단, 정규화된 `/...` `share`, 화이트리스트 `mount_options` 검증 후 `StorageClass`(`provisioner: nfs.csi.k8s.io`) 및 `csi-driver-nfs` 활성화를 단일 커밋으로 기록한다.
+   - **iSCSI / SAN (`democratic-csi`)**: CHAP 비밀번호·드라이버 YAML은 `Secret/democratic-csi/<pool>-driver-config`(`prune: disabled`)에만 저장하고 Git에는 `existingConfigSecret` 참조와 `StorageClass`만 커밋한다.
+   - **`local-path` 경로 편집**: `/var/lib/...` 또는 `/var/mnt/...` 하위의 정규화 경로만 허용하며 `/var/lib/{etcd,kubelet,containerd,cni,openvswitch,ovs-config,rook}` 중첩을 차단한다.
+3. **객체별 비원자 Flux 기본 풀 전환과 명시적 `storageClassName` 고정 (`GitExactlyOneDefaultPool`, `LiveDefaultConvergedWhenSynced`, `NewArkPVCsAlwaysExplicitClass`)**:
+   - `SetDefaultStoragePool`은 대상 풀 백엔드가 `READY`(HCI 풀은 준비된 디스크/클러스터 보유)이고 풀이 `draining == false`일 때, **`gitengine.Lease` 단일 Git 커밋**에서 대상 풀에만 `storageclass.kubernetes.io/is-default-class: "true"`, 나머지 모든 풀에 `"false"`를 기록한다(`GitExactlyOneDefaultPool`).
+   - 그러나 Flux `kustomize-controller`는 라이브 K8s API에 `StorageClass` 오브젝트를 **하나씩 순차 SSA 적용**하므로, 첫 객체만 반영되고 중단·재시도되는 과도기(`infraSynced == false`)에는 라이브 클러스터의 기본 `StorageClass`가 일시적으로 **`0`개(기존 기본 해제 먼저 적용) 또는 `2`개(신규 기본 설정 먼저 적용)**일 수 있다.
+   - 이 과도기에도 볼륨·이미지·VM 부트 디스크가 미바인딩되거나 엉뚱한 풀에 배치되지 않도록, **`ark-control-plane`이 생성하는 모든 `PersistentVolumeClaim` 및 CDI `DataVolume`은 빈 `""` 대신 `resolvedPool := nonEmpty(reqPool, gitDefaultPool)`을 계산해 명시적 `spec.storageClassName: <resolvedPool>`을 항상 박아 넣는다**(`NewArkPVCsAlwaysExplicitClass`). Flux 재시도가 완료되면(`infraSynced == true`) 라이브 기본 풀은 정확히 `{gitDefaultPool}`로 수렴한다(`LiveDefaultConvergedWhenSynced`).
+4. **무강제(`No-Force`) 2단계 풀 드레인 + 라이브 펜스 + 재검증 삭제 (`ActivePVCsBlockDeleteAndSuspend`)**:
+   - `DeleteStoragePoolRequest`에서 `force` 필드는 영구 삭제·예약(`reserved 2; reserved "force";`)되었다.
+   - **즉시 거부 조건**: (1) `local-path` 풀(`PROTECTED_SYSTEM_POOL`), (2) 현재 `default_pool == true` 또는 라이브 기본 어노테이션이 남아 있는 풀(`CANNOT_DELETE_DEFAULT_POOL`), (3) 전체 네임스페이스(`ark-system`, `ark-images`, 모든 테넌트·CSI 네임스페이스)에 `spec.storageClassName == poolName`인 `Bound`·`Pending`·`Terminating` PVC 또는 진행 중인 Ark 할당이 `1`개라도 존재하는 경우(`POOL_HAS_ACTIVE_PVCS`), (4) 소속 HCI 디스크 클레임이 남아 있는 경우.
+   - **2단계 드레인 실행 순서 (`Active -> Draining -> Absent`)**:
+     ```text
+     [Active] --(a) BeginDrainPool (draining=true, ssa:Ignore, 신규 Ark 할당 즉시 차단)--> [Draining (live SC 존재)]
+        |                                                                                      |
+        |                       (b) 진행 중 Ark 할당 0건 확인 & (c) 라이브 StorageClass 선제 삭제(Fence)
+        |                                                                                      v
+        +<--(d2) 외부 PVC 경합 감지 시 AbortDrainPool (Active 복귀 + Flux SC 복원)-- [Draining (live SC 펜스됨)]
+                                                                                               |
+                                           (d1) 비캐시 K8s API 재조회: PVC 0건 & 대기 할당 0건 재확정
+                                                                                               v
+                                                                      [Absent (state.git 풀 파일 삭제 커밋)]
+     ```
+     - **(a) `BeginDrainPool`**: `gitengine.Lease` 아래에서 PVC `0`건·진행 중 할당 `0`건을 확인하고 인메모리 할당 게이트 및 `storage/infra/pools/<pool>.yaml`에 `ark.cloud/draining: "true"` + `kustomize.toolkit.fluxcd.io/ssa: Ignore`를 커밋한다(`StoragePool.draining = true`). 이 시점부터 모든 신규 Ark 볼륨·이미지·VM 할당은 해당 풀에 진입할 수 없다.
+     - **(b) 진행 중 할당 소진 대기**: 드레인 전환 직전에 진입했던 동시 요청 카운터(`inFlightAlloc`)가 `0`이 될 때까지 대기하고 PVC `0`건을 확인한다.
+     - **(c) 라이브 `StorageClass` 펜스 삭제**: `state.git`에는 풀 매니페스트를 유지한 채 K8s API에서 라이브 `StorageClass/<pool>`을 먼저 삭제(`livePoolExists = false`)하여 `kubectl` 등 외부(Out-of-band) 요청이 더 이상 이 클래스로 바인딩할 수 없게 물리적으로 펜싱한다(`ssa: Ignore` 덕분에 Flux가 펜싱 중 클래스를 되살리지 않음).
+     - **(d) 펜스 후 비캐시 재검증 및 최종 커밋 / 안전 복귀**: kube-apiserver 비캐시 목록 조회로 전체 네임스페이스 PVC가 여전히 `0`건이고 라이브 `StorageClass`가 부재함을 재확인한다. `0`건이면 `storage/infra/pools/<pool>.yaml` 삭제를 `state.git`에 최종 커밋(`Absent`)한다. 만약 (a)~(c) 사이의 짧은 창에 외부 PVC가 라이브 `StorageClass`를 보고 바인딩되었다면 드레인을 즉시 중단(`AbortDrainPool`)해 `Active`(`ssa: Override`)로 되돌리고 Flux가 라이브 `StorageClass`를 복원하게 한 뒤 `POOL_HAS_ACTIVE_PVCS` 오류를 반환한다.
 
 ---
 
-## 6. Pillar 3 상세 설계 — Day-2 HCI 빈 디스크 확장 (Stage 2: Longhorn & Rook-Ceph)
+## 6. Pillar 3 상세 설계 — 노드 격리형 디스크 탐색, `stable_id` 클레임 & 라이브 재검증 HCI 확장 (Stage 2)
 
-### 6.1 무설정(Zero-Secret) 비특권 디스크 탐색기 (`ark-disk-probe` DaemonSet)
+### 6.1 K8s 쓰기 권한 `0`개 디스크 프로브 (`ark-disk-probe` & `NodeDiskProbeService`)
 
-`ark-os-image/bootstrap/stage-3-ark-core/ark-core.yaml`에 동일 컨트롤 플레인 이미지를 재사용하는 초경량 읽기 전용 DaemonSet을 추가한다:
+`ark-os-image/bootstrap/stage-3-ark-core/ark-core.yaml`에 배포하는 `DaemonSet/ark-disk-probe`는 기존 공용 `ConfigMap` 쓰기 방식을 완전히 폐기하고 **노드별 암호학적 신원이 검증된 RPC 푸시 + 동기 라이브 질의** 구조로 동작한다:
 
-- **보안 컨텍스트 (최소 권한)**:
-  - `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities: {drop: ["ALL"]}`, `hostPID: false`, `hostNetwork: false`.
-  - 읽기 전용 볼륨 마운트 (원시 `/dev/sdX` 디바이스 노드는 마운트하지 않음!):
-    - `/sys` → `/host/sys` (`readOnly: true`)
-    - `/run/udev/data` → `/host/udev` (`readOnly: true`)
-    - `/dev/disk` → `/host/dev-disk` (`readOnly: true`, `os.Readlink`로 `by-id`/`by-partlabel`/`by-label` 심볼릭 링크 타겟명만 파싱)
-    - `/var` → `/host/var` (`readOnly: true`, `mountPropagation: HostToContainer` — 컨테이너 내부 `/proc/self/mountinfo`만으로 호스트 `/var` `EPHEMERAL` 루트 디스크의 `major:minor` 및 `/var/mnt/*` 라이브 마운트 상태를 완벽히 식별!)
-- **동작**: `15s` 주기(및 마운트 변화 감지 시 즉시)로 노드 물리 디스크 목록을 JSON 직렬화해 `ConfigMap/ark-system/ark-node-disks-<nodeName>`(`labels: {"ark.cloud/node-disks": "true"}`)에 패치하고, `ClusterSyncer`가 이를 인메모리 캐시로 동기화하여 `ListNodeDisks`가 `< 1ms`에 응답한다.
+1. **최소 권한 컨테이너 & RBAC `0`개 (`PerNodeProbeIsolation`)**:
+   - `ServiceAccount/ark-system/ark-disk-probe`에는 **어떤 Kubernetes `Role`이나 `ClusterRole`도 바인딩하지 않는다**(클러스터 API 쓰기 권한 `0`).
+   - `automountServiceAccountToken: false`로 기본 토큰을 끄고, `audience: "ark-disk-probe"`(`expirationSeconds: 3600`)가 지정된 투영(Projected) ServiceAccount 토큰 볼륨과 클러스터 내부 CA 번들만 읽기 전용으로 마운트한다.
+   - 컨테이너 보안 컨텍스트: `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities: {drop: ["ALL"]}`, `hostPID: false`, `hostNetwork: false`.
+   - 호스트 읽기 전용 마운트(원시 `/dev/sdX` 블록 디바이스 노드는 절대 마운트하지 않음): `/sys` → `/host/sys:ro`, `/run/udev/data` → `/host/udev:ro`, `/dev/disk` → `/host/dev-disk:ro`, `/var` → `/host/var:ro` (`HostToContainer` `mountinfo` 파싱 전용).
+2. **`NodeDiskProbeService.ReportNodeDisks` 노드 귀속 검증**:
+   - 프로브 파드는 `15s` 주기 및 마운트/디바이스 변화 감지 시 `ark-control-plane`의 `NodeDiskProbeService.ReportNodeDisks`를 호출한다.
+   - `ark-control-plane`은 Bearer 토큰에 대해 `authentication.k8s.io/v1` **`TokenReview`(`audiences: ["ark-disk-probe"]`)**를 수행한 뒤:
+     1. `status.user.username == "system:serviceaccount:ark-system:ark-disk-probe"`,
+     2. 토큰 클레임 `extra["authentication.kubernetes.io/pod-name"]` 및 `extra["authentication.kubernetes.io/pod-uid"]` 추출,
+     3. `ark-system` 파드 인포머(미스 시 직접 `GET`)에서 해당 `Pod`를 조회해 **`pod.UID == tokenPodUID`**, `pod.Spec.ServiceAccountName == "ark-disk-probe"`, `pod.DeletionTimestamp == nil`, 그리고 **`pod.Spec.NodeName == req.NodeName`**임을 검증한다.
+   - 따라서 `node-b`에서 실행 중인 프로브 파드가 `node-a`의 `node_name`으로 보고서를 보내면 즉시 `PERMISSION_DENIED`로 차단된다(`PerNodeProbeIsolation`). 수락된 보고서는 인메모리 노드 캐시(`(podUID, report_generation)` 단조 증가)를 갱신하고 `StorageAdminService.WatchNodeDisks` 스트림으로 변경 이벤트를 브로드캐스트한다.
+3. **`NodeDiskProbeService.ProbeNodeDisks` 동기 라이브 재검증 엔드포인트**:
+   - 각 `ark-disk-probe` 파드는 내부 TLS 리스너에서 `NodeDiskProbeService.ProbeNodeDisks`만 노출하며, `ark-control-plane`의 투영 토큰(`audience: "ark-disk-probe-query"`, `system:serviceaccount:ark-system:ark-control-plane`)만 허용한다. 호출 즉시 `/host/sys`, `/host/udev`, `/host/dev-disk`, `/proc/self/mountinfo`를 **캐시 없이 실시간 재스캔**해 최신 `NodeDisk` 목록을 반환한다.
 
-### 6.2 4중 하드웨어 안전 불변식 (`OS_PROTECTED` & 상호배제)
+### 6.2 안정 식별자(`stable_id`) 강제, 4중 `OS_PROTECTED` 잠금 & 적용 직전 라이브 재검증
 
-1. **`DISK_CLASSIFICATION_OS_PROTECTED` 판정 (4중 벨트-서스펜더 — 하나라도 참이면 영구 잠금)**:
-   - (a) `/proc/self/mountinfo`에서 `/host/var`(`EPHEMERAL`) 또는 `/system/state`를 뒷받침하는 `major:minor`의 부모 블록 디바이스,
-   - (b) `/host/dev-disk/by-partlabel/{EFI,BIOS,BOOT,META,STATE,EPHEMERAL,CIDATA}` 또는 `by-label/{EFI,BOOT,STATE,EPHEMERAL,CIDATA}`가 가리키는 파티션의 부모 디스크,
+1. **`DISK_CLASSIFICATION_OS_PROTECTED` 4중 잠금 (`OSDiskNeverClaimedOrMutated`)**:
+   - (a) `/proc/self/mountinfo`에서 `/host/var`(`EPHEMERAL`) 또는 `/system/state`를 뒷받침하는 `major:minor`의 부모 디스크,
+   - (b) `/host/dev-disk/by-partlabel/{EFI,BIOS,BOOT,META,STATE,EPHEMERAL,CIDATA}` 또는 `by-label/{EFI,BOOT,STATE,EPHEMERAL,CIDATA}`의 부모 디스크,
    - (c) `/sys/block/<dev>/ro == "1"` 또는 `size_bytes < 1 GiB`,
-   - (d) 해당 노드의 유일한 물리 디스크(`len(nodePhysicalDisks) <= 1`).
-2. **상호배제 (`DiskMutualExclusion`)**:
-   - `ProvisionNodeDisk`는 `gitengine.Lease` 아래에서 대상 디스크가 현재 실시간 인벤토리상 `DISK_CLASSIFICATION_FREE_RAW`(`partition_count == 0 && filesystem == "" && mountpoint == ""`)이고 `storage/infra/claims/<node>--<disk>.yaml`이 없을 때만 클레임을 커밋한다.
-   - 따라서 `Local`/`Longhorn`이 클레임한 디스크는 절대 `Rook-Ceph` `CephCluster` 디바이스 목록에 들어갈 수 없고, `Rook-Ceph`가 클레임한 디스크는 절대 포맷·마운트될 수 없다.
+   - (d) 노드의 유일한 물리 디스크(`len(nodePhysicalDisks) <= 1`).
+2. **안정 식별자(`stable_id` + `expected_size_bytes`) 필수화 (`ForeignOrSwappedDiskNeverWiped`)**:
+   - `/dev/sdb` 같은 커널 장치명은 부팅 순서나 핫스왑에 따라 언제든 다른 물리 디스크로 바뀔 수 있다.
+   - `ark-disk-probe`는 각 물리 디스크에 대해 우선순위 `(1) WWN/NVMe EUI/NGUID (/dev/disk/by-id/wwn-* 또는 nvme-eui.*) -> (2) 벤더+시리얼 (/dev/disk/by-id/<bus>-<model>_<serial>) -> (3) PCI/SCSI 물리 버스 경로 (/dev/disk/by-path/<bus_path>)`로 정규화된 `stable_id`를 산출한다(파티션 접미사 `-partN` 제외).
+   - 위 세 식별자가 모두 없는 가상/미식별 블록 디바이스는 `stable_id = ""`로 보고되며, `ProvisionNodeDisk` 호출 시 **`FAILED_PRECONDITION: DISK_STABLE_ID_UNAVAILABLE`로 프로비저닝을 거부**한다.
+   - `ProvisionNodeDiskRequest`는 반드시 비어 있지 않은 `stable_id`와 `expected_size_bytes > 0`을 함께 전달해야 하며, `state.git` 디스크 클레임 역시 **`storage/infra/claims/<node>--<sha256-12(stable_id)>.yaml`**로 키잉한다(`DiskMutualExclusion`).
+3. **적용 직전 동기 라이브 재검증 (`ProbeNodeDisks` + Talos API Fail-Closed)**:
+   - `gitengine.Lease`를 잡은 직후, **아래 모든 시점에** 대상 노드의 `ark-disk-probe` 파드로 `ProbeNodeDisks`(타임아웃 `3s`)를 동기 호출하고 클러스터 내 Talos API가 활성화된 경우 Talos `Disks`/`DiscoveredVolumes` 라이브 상태까지 교차 대조한다:
+     1. 자동 Talos 라이브 마운트(`ApplyConfiguration(NO_REBOOT)`) 및 Longhorn/Local 클레임 커밋 직전,
+     2. 가이드 Talos 패치 발급(`AWAITING_TALOS_MOUNT`) 클레임 커밋 직전,
+     3. 운영자가 가이드 Talos 패치를 실행한 뒤 마운트를 감지해 Longhorn 노드 디스크로 등록(`CompleteGuidedTalosMount`)하기 직전,
+     4. Rook-Ceph Raw OSD 클레임 및 `CephCluster` 커밋 직전.
+   - 프로브 파드가 응답하지 않거나 타임아웃되면 15초 캐시로 폴백하지 않고 **즉시 `UNAVAILABLE: DISK_VERIFICATION_UNAVAILABLE`로 거부**한다.
+   - 실시간 스캔 결과 해당 `stable_id` 디스크가 사라졌거나, `size_bytes != req.expected_size_bytes`이거나, `OS_PROTECTED`이거나, 예상 상태(클레임 전 `FREE_RAW`; 가이드 마운트 완료 시 정확히 해당 `stable_id` 블록 디바이스가 `/var/mnt/ark-<hash>`에 XFS 마운트된 `MOUNTED_ARK`)와 다르면 **즉시 `ABORTED: DISK_IDENTITY_CHANGED`로 거부**하여 교체된 타 디스크 파괴를 원천 방지한다.
 
-### 6.3 OS 재설치 없는 라이브 프로비저닝 실행 흐름 (Longhorn vs Rook-Ceph)
+### 6.3 OS 재설치 없는 라이브 프로비저닝 실행 규격 (Longhorn vs Rook-Ceph)
 
 ```mermaid
 flowchart LR
-    FREE["FREE_RAW 디스크 선택<br/>(예: /dev/sdb, OS_PROTECTED 아님)"] --> CHOICE{"HCI 타겟"}
+    REQ["ProvisionNodeDisk<br/>(node, stable_id, expected_size_bytes)"] --> VERIFY["동기 라이브 재검증<br/>NodeDiskProbeService.ProbeNodeDisks<br/>(+ Talos Disks API)"]
+    VERIFY -->|"미응답 / 신원·크기 불일치"| REJ["Fail-Closed 거부<br/>DISK_VERIFICATION_UNAVAILABLE /<br/>DISK_IDENTITY_CHANGED"]
+    VERIFY -->|"일치 & FREE_RAW 확정"| CHOICE{"HCI 타겟"}
     CHOICE -->|"Local-Path / Longhorn"| TALOS{"클러스터 내<br/>Talos API 설정?"}
-    TALOS -->|"예 (v0.4.0 기본 / Secret 존재)"| AUTO["Talos gRPC ApplyConfiguration(NO_REBOOT)<br/>UserVolumeConfig(!system_disk) + extraMounts<br/>-> /var/mnt/ark-sdb 자동 XFS 마운트"]
-    TALOS -->|"아니오 (기존 v0.3.2 노드)"| GUIDE["응답에 무재부팅 패치 YAML + 명령어 반환<br/>(AWAITING_TALOS_MOUNT)<br/>운영자 1줄 실행 즉시 ark-disk-probe 감지"]
-    AUTO --> LH["state.git 커밋:<br/>longhorn 활성화 / local-path-config 갱신<br/>+ StorageClass 생성"]
+    TALOS -->|"예 (v0.4.0 기본)"| AUTO["Talos ApplyConfiguration(NO_REBOOT)<br/>UserVolumeConfig(!system_disk + stable_id + size)<br/>-> /var/mnt/ark-<id8> XFS 마운트"]
+    TALOS -->|"아니오 (기존 v0.3.2)"| GUIDE["안정 ID CEL 패치 YAML 반환<br/>(AWAITING_TALOS_MOUNT)<br/>마운트 감지 후 재검증 통과 시 등록"]
+    AUTO --> LH["state.git 커밋 + WatchNodeDisks READY"]
     GUIDE --> LH
-
-    CHOICE -->|"Rook-Ceph OSD"| CEPH["Talos 패치 불필요 (100% 클러스터 내부)<br/>디스크 미포맷 Raw 유지 + storage 노드 레이블<br/>1) ./storage/infra: rook-ceph 활성화 + StorageClass<br/>2) ./storage/clusters: CephCluster(useAllDevices:false)<br/>단일노드 size=1 / 3+노드 HA size=3"]
+    CHOICE -->|"Rook-Ceph OSD"| CEPH["Talos 패치 불필요 (Raw 유지)<br/>CephCluster devices[].name: /dev/disk/by-id/<stable><br/>단일노드 size=1 / 3+노드 HA size=3"]
 ```
 
-#### (1) Local-Path / Longhorn 라이브 포맷·마운트 (`HCI_PROVISION_TARGET_LOCAL_PATH | LONGHORN`)
-- 생성되는 무재부팅 Talos `v1.9.5` 패치(`guided_talos_patch_yaml` 및 자동 적용 페이로드 — Talos 내장 CEL **`!system_disk`** 가드 필수 포함!):
+#### (1) Local-Path / Longhorn 안정 ID CEL 라이브 포맷·마운트 (`HCI_PROVISION_TARGET_LOCAL_PATH | LONGHORN`)
+- 마운트 경로와 볼륨명은 슬롯명(`ark-sdb`) 대신 안정 ID 해시 접미사 **`/var/mnt/ark-<id8>`**(`id8 = sha256(stable_id)[:8]`)을 사용하며, Talos `v1.9.5` `UserVolumeConfig` `diskSelector.match`에는 **절대 `disk.dev_path == "/dev/sdb"`를 쓰지 않고 하드웨어 안정 식별자와 정확한 바이트 크기를 결합**한다:
   ```yaml
   machine:
     kernel:
@@ -863,9 +1279,9 @@ flowchart LR
         - name: configfs
     kubelet:
       extraMounts:
-        - destination: /var/mnt/ark-sdb
+        - destination: /var/mnt/ark-7c91e4a2
           type: bind
-          source: /var/mnt/ark-sdb
+          source: /var/mnt/ark-7c91e4a2
           options:
             - bind
             - rshared
@@ -873,78 +1289,80 @@ flowchart LR
   ---
   apiVersion: v1alpha1
   kind: UserVolumeConfig
-  name: ark-sdb
+  name: ark-7c91e4a2
   provisioning:
     diskSelector:
-      match: '!system_disk && disk.dev_path == "/dev/sdb"'
+      match: '!system_disk && !disk.readonly && disk.wwid == "naa.5000c500a1b2c3d4" && disk.size == 107374182400u'
     filesystem:
       type: xfs
   ```
-- **신규 `v0.4.0` 설치 이미지 개선 (`ark-os-image/talos/*.yaml` & `pkg/installer/talos.go`)**:
-  - 설치 시 기본 커널 모듈에 `iscsi_tcp`, `configfs`를 포함하고, `machine.kubelet.extraMounts`에 `/var/lib/longhorn` 및 `/var/mnt`(`bind, rshared, rw`)를 기본 탑재하며, `machine.features.kubernetesTalosAPIAccess`를 `ark-system`의 `ark-control-plane` ServiceAccount에만 한정 활성화해 신규 클러스터에서는 100% 클릭 한 번으로 라이브 마운트까지 자동 완결되게 한다.
-- **Longhorn 클러스터 설정**:
-  - `HelmRelease/longhorn-system/longhorn` 활성화(`suspend: false`, `defaultSettings.defaultDataPath: /var/mnt/ark-sdb` 또는 노드별 `node.longhorn.io/default-disks-config` 어노테이션 및 `nodes.longhorn.io` CR 디스크 등록).
-  - 단일 노드 랩(`singleNodeCluster == true`)에서는 `numberOfReplicas: "1"`, 3대 이상 스토리지 노드에서는 `"3"`으로 `StorageClass`(`longhorn-rwx`)를 생성한다.
+  *(WWN이 없는 VirtIO/NVMe 디스크는 `disk.serial == "<serial>"` 또는 `disk.bus_path == "<bus_path>"`를 사용하며 항상 `!system_disk && !disk.readonly && disk.size == <expected_size_bytes>u`를 함께 강제한다.)*
+- 신규 `v0.4.0` 설치 이미지(`ark-os-image/talos/*.yaml` & `pkg/installer/talos.go`)는 `iscsi_tcp`, `configfs`, `/var/lib/longhorn` 및 `/var/mnt`(`bind, rshared, rw`) `extraMounts`, 그리고 `ark-system/ark-control-plane` 전용 `kubernetesTalosAPIAccess`를 기본 탑재한다.
 
-#### (2) Rook-Ceph 미포맷 Raw OSD 확장 (`HCI_PROVISION_TARGET_ROOK_CEPH`)
-- **Talos 호스트 패치나 재부팅이 전혀 필요 없다** (`rook-ceph` 네임스페이스 `privileged` PSA 아래에서 OSD Prepare Job이 `/dev/sdb` 원시 블록 디바이스에 직접 BlueStore를 구성).
-- 단일 `CommitWithLeaseCheck`에서 방출하는 Git 매니페스트:
-  1. 대상 노드에 `node-role.cloudos.io/storage: "true"` 레이블 보장 (`tenants/system/node-roles/<node>/manifest.yaml`).
-  2. `storage/infra/backends/rook-ceph.yaml`: `suspend: false`.
-  3. `storage/infra/claims/<node>--sdb.yaml`: `claimed_by: rook-ceph`.
-  4. `storage/clusters/rook-ceph-cluster.yaml` (`CephCluster/rook-ceph/rook-ceph`):
-     - **`spec.storage.useAllNodes: false`**, **`spec.storage.useAllDevices: false`** 고정 (선택된 클레임 디스크 외 자동 점유 절대 금지!).
-     - `spec.storage.nodes`: 클레임된 `(nodeName, devName/stableById)` 목록만 명시.
-     - **단일 노드 랩(`storageNodes < 3`) 프로필**: `mon: {count: 1, allowMultiplePerNode: true}`, `mgr: {count: 1, allowMultiplePerNode: true}`.
-     - **다중 노드 HA(`storageNodes >= 3`) 프로필**: `mon: {count: 3, allowMultiplePerNode: false}`, `mgr: {count: 2, allowMultiplePerNode: false}`.
-  5. `storage/clusters/rook-ceph-blockpool.yaml` (`CephBlockPool/rook-ceph/ark-ceph-blockpool`):
-     - 단일 노드 랩: `failureDomain: osd`, `replicated: {size: 1, requireSafeReplicaSize: false}`.
-     - 3+ 노드 HA: `failureDomain: host`, `replicated: {size: 3, requireSafeReplicaSize: true}`.
-  6. `storage/infra/pools/<pool-name>.yaml` (`StorageClass`, `provisioner: rook-ceph.rbd.csi.ceph.com`, `allowVolumeExpansion: true`, CSI provisioner/node secret 파라미터 연결).
+#### (2) Rook-Ceph 안정 경로(`by-id`/`by-path`) Raw OSD 확장 (`HCI_PROVISION_TARGET_ROOK_CEPH`)
+- 단일 `CommitWithLeaseCheck`에서 방출하는 `storage/clusters/rook-ceph-cluster.yaml`(`CephCluster/rook-ceph/rook-ceph`)은 `useAllNodes: false`, `useAllDevices: false`를 고정하고, **디바이스 지정에 절대 짧은 커널 이름(`name: "sdb"`)을 쓰지 않으며 검증된 안정 심볼릭 링크 전체 경로(`/dev/disk/by-id/...`, 부재 시 `/dev/disk/by-path/...`)만 기록**한다:
+  ```yaml
+  storage:
+    useAllNodes: false
+    useAllDevices: false
+    nodes:
+      - name: ark-lab-01
+        devices:
+          - name: /dev/disk/by-id/wwn-0x5000c500a1b2c3d4
+  ```
+- 따라서 클레임 커밋과 Flux `ark-storage-clusters` OSD Prepare 실행 사이에 `/dev/sdb` 슬롯의 디스크가 교체되더라도, 해당 `stable_id` 링크가 존재하지 않으면 OSD Prepare는 교체된 외부 디스크를 절대 건드리지 않는다(`ForeignOrSwappedDiskNeverWiped`).
+- 단일 노드 랩(`storageNodes < 3`: `mon=1, mgr=1, failureDomain=osd, size=1`)과 3+ 노드 HA(`storageNodes >= 3`: `mon=3, mgr=2, failureDomain=host, size=3`) 프로필을 자동 적용한다(`CephTopologyProfileSafety`).
 
 ---
 
-## 7. 최소 권한 RBAC 추가 명세 (`deploy/k8s/rbac.yaml` & `ark-core.yaml`)
+## 7. 최소 권한 RBAC 명세 (`deploy/k8s/rbac.yaml`, `ark-images.yaml`, `ark-core.yaml`)
 
 > [!WARNING]
-> 클러스터 전역 와일드카드(`*`)나 전체 네임스페이스 `secrets` 읽기 권한은 절대 부여하지 않는다. 네임스페이스가 고정된 권한은 모두 해당 네임스페이스의 `Role`/`RoleBinding`으로 격리한다.
+> 클러스터 전역 와일드카드(`*`), 전체 네임스페이스 임의 `secrets` 열람, `system:authenticated`/`system:serviceaccounts` 클론 바인딩, 그리고 `SA/ark-disk-probe`의 어떠한 Kubernetes 쓰기 RBAC도 부여하지 않는다.
 
-| 스코프 / 리소스 | 대상 네임스페이스 | API Group & Resources | Verbs (`resourceNames` 제한) | 용도 |
+| 주체 (`ServiceAccount`) | 스코프 / 바인딩 | API Group & Resources | Verbs (`resourceNames` / 조건 제한) | 용도 |
 | :--- | :--- | :--- | :--- | :--- |
-| `ClusterRole/ark-control-plane` (확장) | Cluster | `storage.k8s.io`: `storageclasses` | `get, list, watch, create, update, patch, delete` *(DryRun 및 마이그레이션 `prune: disabled` 스탬핑 포함)* | Day-2 `StoragePool` 검증·인계 |
-| `ClusterRole/ark-control-plane` (확장) | Cluster | `storage.k8s.io`: `csidrivers`, `volumeattachments` | `get, list, watch` | CSI 어댑터 Ready 판정 |
-| `ClusterRole/ark-control-plane` (확장) | Cluster | `helm.toolkit.fluxcd.io`: `helmreleases`<br>`ceph.rook.io`: `cephclusters`, `cephblockpools`<br>`longhorn.io`: `nodes` | `get, list, watch` *(+ 마이그레이션용 `helmreleases` `patch`는 각 CSI 네임스페이스 `Role`로 한정 가능)* | 백엔드 상태 실시간 감시 |
-| `ClusterRole/ark-control-plane` (확장) | Tenant NS | `""`: `secrets` *(또는 테넌트 생성 시 Role, 단 Impersonation DryRun 및 `<vm>-cloudinit` 생성·삭제용)* | `create, update, patch, delete` *(컨트롤 플레인은 임의 시크릿 `list/watch` 금지! `get`도 `<vm>-cloudinit` 또는 전용 네임스페이스 Role로만 수행)* | `cloudInitNoCloud` `SecretRef` 전용 쓰기/삭제 (`list/watch` 미부여로 타 시크릿 열람 차단!) |
-| `Role/ark-flux-kustomization-reader` (확장) | `flux-system` | `kustomize.toolkit.fluxcd.io`: `kustomizations`<br>`notification.toolkit.fluxcd.io`: `receivers` | `patch` on `resourceNames: ["ark-tenants", "ark-storage-infra", "ark-storage-clusters"]` *(절대 `ark-static-infra` 미포함!)* | Day-2 스토리지 커밋 즉시 Flux 재조정 |
-| `Role/ark-images-manager` (신규) | `ark-images` | `cdi.kubevirt.io`: `datavolumes`, `datasources`<br>`upload.cdi.kubevirt.io`: `uploadtokenrequests`<br>`""`: `persistentvolumeclaims`, `configmaps` | `get, list, watch, create, update, patch, delete` (`uploadtokenrequests`는 `create`) | Glance 골든 이미지 업로드·URL 임포트·OCI 카탈로그 관리 |
-| `Role/ark-cdi-ca-reader` (신규) | `cdi` | `""`: `configmaps`, `secrets` | `get` on `resourceNames: ["cdi-uploadproxy-signer-bundle"]` | `cdi-uploadproxy` 내부 TLS CA 검증 |
-| `Role/ark-democratic-csi-secrets` (신규) | `democratic-csi` | `""`: `secrets` | `get, create, update, patch, delete` | iSCSI/SAN 드라이버 설정 시크릿(Git 외부 격리) |
-| `Role/ark-disk-probe-writer` (신규, `SA/ark-disk-probe`) | `ark-system` | `""`: `configmaps` | `get, create, update, patch` | 노드별 읽기 전용 물리 디스크 인벤토리 보고 (`ark-control-plane`은 `ark-system` `configmaps` `get, list, watch`만 보유) |
+| `SA/ark-system/ark-disk-probe` | **RBAC 바인딩 없음 (`0`개)** | 없음 *(투영 토큰 `aud: ark-disk-probe`만 마운트)* | 없음 *(K8s API 쓰기 권한 `0`)* | 호스트 읽기 전용 스캔 후 `NodeDiskProbeService.ReportNodeDisks` 호출 |
+| `SA/kubevirt/virt-controller`<br>`SA/flux-system/kustomize-controller`<br>`SA/ark-system/ark-control-plane` | `RoleBinding/ark-images/allow-tenant-clones` | `cdi.kubevirt.io`: `datavolumes/source` | `create` *(오직 위 3개 SA만 허용; 테넌트 SA 전면 차단)* | 승인된 카탈로그 이미지 교차 네임스페이스 클론 |
+| `SA/ark-system/ark-control-plane` | `ClusterRole/ark-control-plane` | `authentication.k8s.io`: `tokenreviews` | `create` | `ark-disk-probe` 투영 토큰 검증 |
+| `SA/ark-system/ark-control-plane` | `Role/ark-system/ark-probe-pod-verifier` | `""`: `pods` | `get, list, watch` | `pod.UID` 및 `pod.Spec.NodeName == req.NodeName` 귀속 검증 |
+| `SA/ark-system/ark-control-plane` | `ClusterRole/ark-control-plane` | `storage.k8s.io`: `storageclasses`<br>`storage.k8s.io`: `csidrivers`, `volumeattachments`<br>`""`: `persistentvolumeclaims` | `storageclasses`: `get, list, watch, create, update, patch, delete` *(드레인 라이브 펜스 삭제 포함)*<br>나머지: `get, list, watch` | Day-2 풀 관리, 2단계 드레인 라이브 펜스 및 전 네임스페이스 PVC `0`건 재검증 |
+| `SA/ark-system/ark-control-plane` | `ClusterRole/ark-control-plane` | `helm.toolkit.fluxcd.io`: `helmreleases`<br>`ceph.rook.io`: `cephclusters`, `cephblockpools`<br>`longhorn.io`: `nodes` | `get, list, watch` *(+ 마이그레이션용 각 CSI NS `Role` `patch`)* | CSI 어댑터 및 HCI 클러스터 상태 실시간 감시 |
+| `SA/ark-system/ark-control-plane` | Tenant NS `Role` (테넌트 생성 시 프로비저닝) | `""`: `secrets` | `create, delete, get, list` *(불변 `immutable: true` `<vm>-cloudinit-<ver>` 생성 및 무참조 버전 GC 전용; `update`/`patch` 불필요)* | 버전별 불변 `cloudInitNoCloud` Secret 생성·회수 |
+| `SA/ark-system/ark-control-plane` | `Role/flux-system/ark-flux-kustomization-reader` | `kustomize.toolkit.fluxcd.io`: `kustomizations` | `get, list, watch`; `patch` on `resourceNames: ["ark-tenants", "ark-storage-infra", "ark-storage-clusters"]` | 스토리지 Git 커밋 즉시 재조정 (`ark-static-infra` 제외) |
+| `SA/ark-system/ark-control-plane` | `Role/ark-images/ark-images-manager` | `cdi.kubevirt.io`: `datavolumes`, `datasources`<br>`upload.cdi.kubevirt.io`: `uploadtokenrequests`<br>`""`: `persistentvolumeclaims`, `configmaps` | `get, list, watch, create, update, patch, delete` (`uploadtokenrequests`는 `create`) | 골든 이미지 청크 업로드·고정 IP URL 인제스트·OCI 카탈로그 |
+| `SA/ark-system/ark-control-plane` | `Role/cdi/ark-cdi-ca-reader` | `""`: `configmaps`, `secrets` | `get` on `resourceNames: ["cdi-uploadproxy-signer-bundle"]` | `cdi-uploadproxy` 내부 TLS CA 검증 |
+| `SA/ark-system/ark-control-plane` | `Role/democratic-csi/ark-democratic-csi-secrets` | `""`: `secrets` | `get, create, update, patch, delete` | iSCSI 드라이버 설정 시크릿 격리 저장 |
 
 ---
 
-## 8. `everystate@0.4.6` TLA+ 정형 검증 결과
+## 8. `everystate@0.4.6` TLA+ 정형 검증 결과 (r2)
 
-실행 환경: 번들 `bun 1.4.5` + `everystate@0.4.6` (Rust 멀티워커 BFS 엔진, 8 workers).
+실행 환경: `everystate@0.4.6` (Rust 멀티워커 BFS 엔진, `-workers auto`, 두 스위트 모두 목표 `< 2M` 고유 상태 내에서 전수 도달 상태 탐색 완료).
 
-### 8.1 모델 검증 요약표 (정상 검증 Exit `0` + 변이 반례 검증 Exit `12` + `conform` 트레이스 Exit `0`)
+### 8.1 모델 검증 요약표 (전수 검증 Exit `0` + `conform` 6종 Exit `0` + 음성 변이 `12 / 12` Exit `12`)
 
-| 명세 파일 | 검증 불변식 수 | 생성 상태 수 (Transitions) | 고유 상태 수 (Distinct States) | 탐색 깊이 (Depth) | 종료 코드 | `conform` 트레이스 검증 |
-| :--- | :---: | ---: | ---: | :---: | :---: | :--- |
-| **[ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla)** ([.cfg](../specs/tla/ImageLifecycle.cfg)) | **10개** | `203,240` | **`44,449`** | `17` | **`0` (PASS)** | 3종 전체 Exit `0` (`6`, `8`, `7` obs) |
-| **[StorageDay2.tla](../specs/tla/StorageDay2.tla)** ([.cfg](../specs/tla/StorageDay2.cfg)) | **9개** | `171,378,620` | **`15,615,520`** | `28` | **`0` (PASS)** | 3종 전체 Exit `0` (`8`, `11`, `7` obs) |
+| 명세 파일 | 검증 불변식 수 | 생성 상태 수 (Transitions) | 고유 상태 수 (Distinct States) | 탐색 깊이 (Depth) | 소요 시간 | 종료 코드 | `conform` 트레이스 검증 |
+| :--- | :---: | ---: | ---: | :---: | :---: | :---: | :--- |
+| **[ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla)** ([.cfg](../specs/tla/ImageLifecycle.cfg)) | **13개** | `9,609,782` | **`1,292,175`** | `26` | `4s` | **`0` (PASS)** | 3종 전체 Exit `0` (`11`, `8`, `14` obs) |
+| **[StorageDay2.tla](../specs/tla/StorageDay2.tla)** ([.cfg](../specs/tla/StorageDay2.cfg)) | **13개** | `9,935,022` | **`849,451`** | `28` | `6s` | **`0` (PASS)** | 3종 전체 Exit `0` (`21`, `14`, `12` obs) |
 
-### 8.2 음성 변이(Negative Mutation) 버그 검출 증명 (`7 / 7` Exit `12`)
+### 8.2 음성 변이(Negative Mutation) 버그 검출 증명 (`12 / 12` Exit `12`)
 
-| 대상 명세 | 변이 ID 및 제거/주입한 결함 | 검출된 위반 불변식 | 반례 깊이 | 종료 코드 |
+| 대상 명세 | 변이 ID 및 주입한 결함 (Plumb Review r1 지적 대응) | 검출된 위반 불변식 | 반례 상태 수 | 종료 코드 |
 | :--- | :--- | :--- | :---: | :---: |
-| `ImageLifecycle.tla` | **IMUT-1**: `BeginDeleteImage`에서 `activeClones[i] = 0` 가드 제거 (클론 중 골든 이미지 삭제) | `VMNeverClonesUnreadyImage` / `NoDeleteDuringActiveClone` | `5` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-2**: `CreateImageFromUrl`에서 `uClass # "MetadataOrClusterInternal"` SSRF 차단 제거 (`169.254.169.254` 허용) | `SSRFMetadataNeverImported` | `2` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-3**: `AbortOrDisconnectUpload`에서 업로드 끊김 시 `dvExists` 정리 누락 (고아 PVC 누수) | `NoOrphanUploadOrFailedVolumes` | `3` | **`12`** |
-| `StorageDay2.tla` | **SMUT-1**: `ReconcileStage1Bootstrap`에서 `IfNotPresent` 가드 제거 (`ark-stage-1-csi-git`이 `local-path` 기본 풀을 덮어씀) | `ExactlyOneDefaultPool` | `6` | **`12`** |
-| `StorageDay2.tla` | **SMUT-2**: `ProvisionDiskForRookCeph`에서 `~IsOSDisk(d)` 및 `FREE_RAW` 가드 제거 (OS 부팅 디스크 `/dev/sda` OSD 점유) | `OSDiskNeverClaimedOrMutated` | `2` | **`12`** |
-| `StorageDay2.tla` | **SMUT-3**: `ProvisionDiskForRookCeph`에서 상호배제 가드 제거 (Longhorn이 마운트한 디스크를 Ceph가 중복 점유) | `DiskMutualExclusion` | `3` | **`12`** |
-| `StorageDay2.tla` | **SMUT-4**: `ReconcileStorageClusters`에서 `crdInstalled["rook-ceph"]` 선행 조건 제거 (단일 `./storage` Kustomization CRD 데드락 재현) | `CephClusterNeverAppliesBeforeCRD` | `3` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-1 (Finding #3)**: `LaunchVmWithoutCloudInit`에서 승인된 컨트롤러 SA 검증 제거 (`system:authenticated` 테넌트 SA 직접 클론 허용) | `LeastPrivilegeCloneRBAC` | `5` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-2 (Finding #4)**: `ConnectOrRedirectUrlHop`에서 홉별 SSRF/DNS 리바인딩 재검증 제거 (`PublicHTTPS` 통과 후 2번째 홉에서 `169.254.169.254` 연결) | `NoBlockedTargetEverDialed` | `3` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-3 (Finding #5)**: `UploadImageChunk`에서 `seq = chunkSeq[i]` 연속 순서 검증 제거 (순서 역전·재전송 청크 수락) | `OrderedBoundedChunkUpload` | `3` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-4 (Finding #7a)**: `PrepareCloudInitSecret`이 기존 참조 중인 Secret 버전을 제자리 덮어쓴 뒤 Git 커밋 실패 (미승인 설정 노출) | `NoUnapprovedCloudInitExposed` | `5` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-5 (Finding #7b)**: `GcUnreferencedCloudInitSecret`이 Git 참조만 확인하고 라이브 VM이 아직 사용 중인 이전 버전(`v1`)을 조기 삭제 | `NoReferencedSecretDeleted` | `7` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-6**: `AbortImageUpload` 시 미완성 `DataVolume`/PVC 정리 누락 (고아 볼륨 누수) | `NoOrphanUploadOrFailedVolumes` | `3` | **`12`** |
+| `StorageDay2.tla` | **SMUT-1 (Finding #1)**: `FinalizeDeletePool`에서 라이브 `StorageClass` 펜스 및 펜스 후 PVC `0`건 재검증 생략 (드레인 중 외부 바인딩된 PVC의 풀 삭제) | `ActivePVCsBlockDeleteAndSuspend` | `7` | **`12`** |
+| `StorageDay2.tla` | **SMUT-2 (Finding #2a)**: `ProvisionDiskForLonghorn`이 라이브 `ProbeNodeDisks` 재검증 없이 15초 캐시와 `/dev/sdb` 슬롯명만 믿고 핫스왑된 외부 디스크 포맷 | `ForeignOrSwappedDiskNeverWiped` | `2` | **`12`** |
+| `StorageDay2.tla` | **SMUT-3 (Finding #2b)**: `ReportNodeDisks`에서 `podNode = targetNode` 노드 귀속 검증 제거 (노드 `n2` 프로브가 노드 `n1` 인벤토리 위변조) | `PerNodeProbeIsolation` | `2` | **`12`** |
+| `StorageDay2.tla` | **SMUT-4 (Finding #6)**: `StartArkAllocation`이 기본 풀 전환 과도기에 명시적 클래스 대신 빈 기본값(`storageClassName: ""`) 방출 | `NewArkPVCsAlwaysExplicitClass` | `2` | **`12`** |
+| `StorageDay2.tla` | **SMUT-5**: `ReconcileStage1Bootstrap`에서 `IfNotPresent` 가드 제거 (24시간 주기 Stage 1 재조정이 Day-2 기본 풀 덮어씀) | `LiveDefaultConvergedWhenSynced` | `7` | **`12`** |
+| `StorageDay2.tla` | **SMUT-6**: `ReconcileStorageClusters`에서 `crdInstalled["rook-ceph"]` 선행 조건 제거 (단일 `./storage` Kustomization CRD 데드락 재현) | `CephClusterNeverAppliesBeforeCRD` | `3` | **`12`** |
 
 ### 8.3 재현 명령어
 ```bash
@@ -959,21 +1377,20 @@ for tr in traces/storage_*.ndjson; do bunx everystate@0.4.6 conform -trace "$tr"
 
 ## 9. 저장소별 구현 분할 계획 (`1 Task = 1 PR`) 및 실클러스터 E2E 게이트
 
-1. **PR 1 — `ark-planning` (`Phase 6 spec & TLA+ suites`)**:
-   - 본 설계서(`docs/phase6-glance-day2-storage.md`) 및 `specs/tla/{ImageLifecycle,StorageDay2}.{tla,cfg}`, `specs/tla/traces/{image_01..03,storage_01..03}.ndjson` 등재, `specs/tla/manifest.json` 스위트 추가 및 CI `everystate@0.4.6` 통과.
-2. **PR 2 — `ark-proto` (`v0.4.0 additive ImageService, StorageAdminService, CloudInitConfig`)**:
-   - `common.proto`, `workload.proto`, `storage.proto` 가산 필드 및 `image.proto`, `storage_admin.proto` 추가 → `buf lint` & `buf breaking --against '.git#branch=main'` 통과 및 Go/TS 스텁 생성.
-3. **PR 3 — `ark-os-image` (`Stage 1/2/3 Flux ownership split, PSA labels, ark-images, ark-disk-probe, dagverify`)**:
-   - Stage 1: 4개 CSI `Namespace` `privileged` PSA 추가, 4개 대기 `HelmRelease` 제거(`state.git` 이관), `StorageClass/local-path` & `ConfigMap/local-path-config`에 `ssa: IfNotPresent` + `prune: disabled` 부여, `PVC/ark-state-git`에 `storageClassName: local-path` 명시.
-   - Stage 2: `bootstrap/stage-2-kubevirt/ark-images.yaml`(`Namespace/ark-images` + `ClusterRole/ark-cdi-image-cloner` + `RoleBinding/allow-tenant-clones`) 추가.
-   - Stage 3: `receiver.yaml`에 `ark-storage-infra`(`./storage/infra`) & `ark-storage-clusters`(`./storage/clusters`) 추가, `ark-core.yaml`에 `DaemonSet/ark-disk-probe` 및 최소 권한 RBAC 추가, `talos/*.yaml` & `pkg/installer/talos.go`에 `iscsi_tcp`/`configfs`·`/var/mnt` `extraMounts` 반영, `pkg/dagverify` 검증 규칙 동기화.
-4. **PR 4 — `ark-control-plane` (`VPC/Subnet existence validator fix + ImageService + StorageAdminService + disk-probe + conform tests`)**:
-   - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant` 즉시 수정(미존재 `"vpc-prod"` `VPC_NOT_FOUND` 차단).
-   - `pkg/images` (`ImageService`, `64 KiB` `cdi-uploadproxy` 스트리밍 프록시, `36 KiB` 매직 헤더 검증, 3계층 SSRF 가드, 연결 끊김 고아 DV 정리) + `BuildVirtualMachineYAML`(`dataVolumeTemplates` & SHA-512 `$6$` `cloudInitNoCloud` `SecretRef`).
-   - `pkg/storageadmin` (`EnsureStorageInfraSeed`, `StorageAdminService` Stage 1 백엔드/풀/원자적 기본 풀 전환/안전 가드 + Stage 2 `--mode=disk-probe`, 4중 `OS_PROTECTED`, Talos 자동/가이드 라이브 마운트, Rook-Ceph 단일노드/HA 렌더러) + `ImageLifecycle`/`StorageDay2` Go `conform` 테스트.
-5. **PR 5 — `ark-web-console` (`nginx streaming upload + NetworksView ovn-cluster fix + Images Catalog + Cloud-Init + Storage Stage 1/2 UI`)**:
-   - `nginx/default.conf.template` `/api/v1/images/[^/]+/upload` 무버퍼 스트리밍 블록 추가.
-   - `NetworksView.tsx` `"vpc-prod"` 폴백 제거 → `"ovn-cluster"` 기본값 및 Target VPC 드롭다운 추가.
-   - Chart Designer Zero-Green 목업(`Shared/ark-design/mockups/phase6/`) 기준 `ImagesView`, `CreateWorkloadDrawer`(카탈로그+`cloud-init`), `StorageView`(CSI 백엔드 스트립, 풀 추가/기본 풀 전환, 노드 물리 디스크 HCI 확장) 구현.
+1. **PR 1 — `ark-planning` (`Phase 6 r2 spec & TLA+ suites`)**:
+   - 본 설계서(`docs/phase6-glance-day2-storage.md`) 및 `specs/tla/{ImageLifecycle,StorageDay2}.{tla,cfg}`, `specs/tla/traces/{image_01..03,storage_01..03}.ndjson` 갱신 반영 및 CI `everystate@0.4.6` 통과.
+2. **PR 2 — `ark-proto` (`v0.4.0 r2 additive contracts`, `d8da3ee`)**:
+   - `common.proto`, `workload.proto`(`CloudInitInput` / `CloudInitReference`), `storage.proto`(`draining = 12`), `image.proto`(청크 업로드·완료·취소 RPC), `storage_admin.proto`(`force` 예약 제거, `WatchNodeDisks`, `NodeDiskProbeService`) 확정 스텁 배포.
+3. **PR 3 — `ark-os-image` (`Stage 1/2/3 Flux ownership split, PSA, least-privilege ark-images RBAC, zero-write ark-disk-probe, CDI NetworkPolicy`)**:
+   - Stage 1: 4개 CSI `Namespace` `privileged` PSA 추가, 4개 대기 `HelmRelease` 제거(`state.git` 이관), `StorageClass/local-path` & `ConfigMap/local-path-config`에 `ssa: IfNotPresent` + `prune: disabled` 부여.
+   - Stage 2: `ark-images.yaml`(`Namespace/ark-images` + 3개 승인 SA 전용 `RoleBinding/allow-tenant-clones` + CDI 이그레스 차단 `NetworkPolicy`) 추가.
+   - Stage 3: `receiver.yaml`에 `ark-storage-infra` & `ark-storage-clusters` 추가, `ark-core.yaml`에 K8s 쓰기 RBAC `0`개인 투영 토큰 기반 `DaemonSet/ark-disk-probe` 및 `TokenReview`/파드 귀속 검증 RBAC 추가, `pkg/dagverify` 최소 권한 RBAC 검증 규칙 동기화.
+4. **PR 4 — `ark-control-plane` (`Validator fix + chunked ImageService + pinned-IP URL importer + versioned immutable cloud-init + 2-phase pool drain + NodeDiskProbeService + conform tests`)**:
+   - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant` 수정 및 모든 Ark 생성 PVC/DataVolume 명시적 `storageClassName` 고정.
+   - `pkg/images`: ConnectRPC 청크 업로드(`UploadImageChunk` 순서·크기·`io.Pipe()` `64 KiB` 중계), 고정 IP `DialContext` + 5홉 `CheckRedirect` URL 인제스트(`source.http` 무방출), 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` 생성 및 무참조 버전 전용 GC.
+   - `pkg/storageadmin`: 2단계 무강제 풀 드레인(`BeginDrainPool -> 라이브 StorageClass 펜스 -> 비캐시 0-PVC 재검증 -> 커밋/복귀`), `NodeDiskProbeService`(`TokenReview` + `pod.Spec.NodeName` 격리 보고 + `ProbeNodeDisks` 적용 직전 라이브 재검증), `stable_id` + `expected_size_bytes` 기반 Talos CEL 및 Rook `by-id` 렌더러, Go `conform` 테스트.
+5. **PR 5 — `ark-web-console` (`nginx UploadImageChunk route + NetworksView ovn-cluster fix + Images Catalog + CloudInitInput + Storage Stage 1/2 UI`)**:
+   - `nginx/default.conf.template`에 `location = /ark.v1.ImageService/UploadImageChunk` (`client_max_body_size 5m`, `proxy_request_buffering off`) 추가.
+   - `NetworksView.tsx` `"ovn-cluster"` 기본값 및 Target VPC 드롭다운 수정, `ImagesView`(4 MiB 청크 업로드·진행률·취소, URL 카탈로그 임포트, OCI 프리셋), `CreateWorkloadDrawer`(카탈로그 선택 + `CloudInitInput`), `StorageView`(드레인 상태 표시·무강제 삭제·`WatchNodeDisks` 실시간 `stable_id` HCI 확장) 구현.
 6. **Live E2E Verification Gate (`VM 2072 ark-lab-01`, `https://192.168.200.72:30443`)**:
-   - `Skillet` 통해 VM `2072`에 최신 백엔드·프런트엔드 배포 및 테스트용 빈 보조 디스크 연결(OS 디스크 `/dev/sda` 보호 잠금 확인) → (1) 서브넷(`ovn-cluster`) + `cloud-init` VM 생성 후 실제 **`Running` 부팅 완료** 확인, (2) 브라우저 파일 직접 업로드·URL 임포트·OCI 등록 3경로 동작 및 카탈로그 클론 VM `Running` 확인, (3) 대기 CSI 활성화·풀 추가·`DEFAULT` 풀 원자적 전환(`ark-state-git`/`ark-tls-ca` 정상 유지) 및 빈 보조 디스크 HCI 확장 검증.
+   - VM `2072` 최신 빌드 배포 후 (1) `kubectl auth can-i`로 3개 승인 SA 외 테넌트 SA 클론 거부 확인, (2) `ovn-cluster` 서브넷 + 불변 버전 `cloud-init` VM 실제 `Running` 부팅 및 Secret 회전/GC 확인, (3) 청크 업로드·URL 임포트(리다이렉트/메타데이터 차단 포함)·OCI 등록 검증, (4) 기본 풀 전환 과도기 명시적 클래스 바인딩·2단계 풀 드레인 삭제·보조 빈 디스크 `stable_id` 라이브 HCI 확장 검증.
