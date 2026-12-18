@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runFluxChecks } from "./checks/flux.mjs";
 import { runImageLifecycleChecks } from "./checks/image_lifecycle.mjs";
+import { runStorageDay2Checks } from "./checks/storage_day2.mjs";
 import { runTlsBootChecks } from "./checks/tlsboot.mjs";
 import { runUploadPackChecks } from "./checks/uploadpack.mjs";
 import {
@@ -61,8 +62,8 @@ function testRealManifest() {
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
-  assert.equal(manifest.suites.length, 15);
-  assert.equal(totalTraces, 81);
+  assert.equal(manifest.suites.length, 16);
+  assert.equal(totalTraces, 88);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
@@ -71,6 +72,8 @@ function testRealManifest() {
   assert.equal(fluxSuite.traceCheck, "scripts/tla/checks/flux.mjs");
   const imageSuite = manifest.suites.find((s) => s.id === "image-lifecycle");
   assert.equal(imageSuite.traceCheck, "scripts/tla/checks/image_lifecycle.mjs");
+  const storageDay2Suite = manifest.suites.find((s) => s.id === "storage-day2");
+  assert.equal(storageDay2Suite.traceCheck, "scripts/tla/checks/storage_day2.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -336,7 +339,7 @@ function testGitIncrementalPlanning() {
       fs.appendFileSync(path.join(repo, ".github/workflows/release.yml"), "\n");
     });
     assert.equal(workflowPlan.mode, "full");
-    assert.equal(workflowPlan.suites.length, 15);
+    assert.equal(workflowPlan.suites.length, 16);
     assert.equal(workflowPlan.suites.every((s) => s.allowCache === false && s.saveCache === true), true);
 
     const runnerPlan = makeBranch("runner-edit", () => {
@@ -457,7 +460,7 @@ function testGitIncrementalPlanning() {
     git(repo, "commit", "-m", "delete extra json");
     const extraDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "extra-file-base" });
     assert.equal(extraDeletePlan.mode, "full");
-    assert.equal(extraDeletePlan.suites.length, 15);
+    assert.equal(extraDeletePlan.suites.length, 16);
     assert.equal(extraDeletePlan.suites.every((s) => s.allowCache === false), true);
 
     git(repo, "checkout", "-b", "shared-cfg-base", "main");
@@ -690,6 +693,7 @@ function testTraceChecksAndMutations() {
   runTlsBootChecks(realTraces);
   runFluxChecks(realTraces);
   runImageLifecycleChecks(realTraces);
+  runStorageDay2Checks(realTraces);
 
   withTempDir((tmp) => {
     copyTree(realTraces, path.join(tmp, "traces"));
