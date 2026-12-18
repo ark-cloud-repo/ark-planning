@@ -86,8 +86,16 @@ SwappableSdbDisks == {"id_d1", "id_foreign"}
 
 BackendStates == {"Standby", "Activating", "Ready", "Degraded"}
 PoolGitStates == {"Absent", "Creating", "Active", "Draining", "Tombstoned"}
-FenceStates == {"None", "Partial", "AllEnforced", "WaitElapsed", "Quiesced"}
-PvcWriteStates == {"Clean", "Executing", "TimedOutIndeterminate"}
+FenceStates == {"None", "Partial", "AllEnforced", "WaitElapsed", "InFlightZeroObserved", "Quiesced"}
+PvcRequestVerbs == {"CreatePost", "ApplyPatch"}
+PvcWriteStates == {
+    "Clean",
+    "ExecutingPost",
+    "ExecutingPatch",
+    "TimedOutIndeterminatePost",
+    "TimedOutIndeterminatePatch",
+    "RestartedCounterReset"
+}
 AllocTargets == Pools \cup {"None"}
 AllocClasses == Pools \cup {"None", "EmptyDefault"}
 DiskClaims == {"None", "Longhorn", "RookCeph"}
@@ -128,21 +136,40 @@ ClaimRecordedSlot(id) ==
 GitPoolPresent(p) == (gitPoolState[p] \in {"Active", "Draining"})
 
 FenceInstalled(p) == (fenceState[p] # "None")
-FenceEnforcedEverywhere(p) == (fenceState[p] \in {"AllEnforced", "WaitElapsed", "Quiesced"})
+FenceEnforcedEverywhere(p) ==
+    (fenceState[p] \in {"AllEnforced", "WaitElapsed", "InFlightZeroObserved", "Quiesced"})
 FenceWaitTimerElapsed(p) == (fenceState[p] = "WaitElapsed")
+FenceInFlightZeroObserved(p) == (fenceState[p] = "InFlightZeroObserved")
 FenceQuiesced(p) == (fenceState[p] = "Quiesced")
 
-\* Directly observable kube-apiserver /metrics signals (WITHOUT reading etcd internal buffers!):
-\* (1) apiserver_flowcontrol_current_executing_requests{priority_level \in {"ark-pvc-create","exempt"}} > 0
-ApiServerPvcHandlerExecuting(p) == (pvcWriteState[p] = "Executing")
+\* Directly observable kube-apiserver APF & /metrics signals (WITHOUT reading etcd internal buffers!):
+\* - CreatePost: HTTP POST /persistentvolumeclaims -> APF verb "create", /metrics verb "POST"
+\* - ApplyPatch: HTTP PATCH (Server-Side Apply on non-existent PVC, K8s 1.32.3 requestinfo.go:123-170
+\*   & handlers/patch.go:580-652) -> APF verb "patch", /metrics verb "APPLY" / "PATCH" (cleanVerb).
+\* (1) Pass-1 executing gauge across FlowSchema/ark-pvc-create (verbs: ["create", "patch"]) & exempt:
+\*     apiserver_flowcontrol_current_executing_requests{priority_level \in {"ark-pvc-create","exempt"}} > 0
+ApiServerPostPvcHandlerExecuting(p) == (pvcWriteState[p] = "ExecutingPost")
+ApiServerPatchPvcHandlerExecuting(p) == (pvcWriteState[p] = "ExecutingPatch")
+ApiServerPvcHandlerExecuting(p) ==
+    \/ ApiServerPostPvcHandlerExecuting(p)
+    \/ ApiServerPatchPvcHandlerExecuting(p)
 
-\* (2) apiserver_request_terminations_total > 0, non-definite HTTP code (5xx/504/499) in
-\*     apiserver_request_total, etcd_request_errors_total > 0, or unattributed apiserver restart:
-\*     kube-apiserver handler has exited, yet etcd Raft write completion remains INDETERMINATE!
-ApiServerPvcWriteIndeterminate(p) == (pvcWriteState[p] = "TimedOutIndeterminate")
+\* (2) Pass-2 cumulative error/timeout counters across verb \in {"POST", "PATCH", "APPLY"} on
+\*     persistentvolumeclaims (subresource="", dry_run=""):
+\*     apiserver_request_terminations_total > 0, non-definite HTTP code (5xx/504/499/0) in
+\*     apiserver_request_total, or etcd_request_errors_total > 0.
+\*     Note: if an apiserver restarts ("RestartedCounterReset"), raw in-memory gauges & counters
+\*     reset to 0 while process_start_time_seconds changes (quiescenceVerifiable = FALSE)!
+ApiServerPostPvcWriteIndeterminate(p) == (pvcWriteState[p] = "TimedOutIndeterminatePost")
+ApiServerPatchPvcWriteIndeterminate(p) == (pvcWriteState[p] = "TimedOutIndeterminatePatch")
+ApiServerPvcWriteIndeterminate(p) ==
+    \/ ApiServerPostPvcWriteIndeterminate(p)
+    \/ ApiServerPatchPvcWriteIndeterminate(p)
 
 NoIndeterminatePvcWriteAnywhere ==
-    \A q \in Pools : ~ApiServerPvcWriteIndeterminate(q)
+    \A q \in Pools :
+        /\ ~ApiServerPvcWriteIndeterminate(q)
+        /\ pvcWriteState[q] # "RestartedCounterReset"
 
 CreateFenceReadyForFinalCheck(p) == FenceQuiesced(p)
 DrainFenceReadyForFinalCheck(p) == FenceQuiesced(p)
@@ -326,11 +353,11 @@ SetProbeOnline(online) ==
         cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Scope Gate for Dynamic Pool Create / Delete (r1 #1):
-\* Models whether ALL kube-apiserver endpoints expose verifiable APF FlowSchema ("ark-pvc-create" +
-\* "exempt") + direct /metrics + clean restart baseline. When FALSE (unupgraded cluster, unreachable
-\* per-endpoint /metrics, or apiserver restart during create/drain), new pool create/delete is
-\* disabled or aborts Fail-Closed without guessing from --request-timeout!
+\* Scope Gate for Dynamic Pool Create / Delete (r1 #1 & r2 #1/#2):
+\* Models whether ALL kube-apiserver endpoints expose verifiable APF FlowSchema ("ark-pvc-create"
+\* covering verbs: ["create", "patch"] + "exempt") + direct /metrics + unchanged process_start_time_seconds
+\* continuity baseline. When FALSE (create-only/missing APF, unreachable per-endpoint /metrics, or
+\* apiserver restart during create/drain), new pool create/delete is disabled or aborts Fail-Closed!
 SetQuiescenceVerifiable(verifiable) ==
     /\ verifiable \in BOOLEAN
     /\ quiescenceVerifiable # verifiable
@@ -339,10 +366,12 @@ SetQuiescenceVerifiable(verifiable) ==
             /\ (\A b \in {"longhorn", "rook-ceph"} : ~gitBackendEnabled[b])
             /\ \/ (infraSynced /\ gitPoolState["nfs-nas"] = "Absent" /\ NoActiveOrInFlightPVC)
                \/ (gitPoolState["nfs-nas"] \in {"Creating", "Draining"}
+                   /\ ~pvcAdmittedInFlight["nfs-nas"]
                    /\ ~FenceQuiesced("nfs-nas")
                    /\ ~createVerified["nfs-nas"]
                    /\ ~deleteVerified["nfs-nas"])
        ELSE /\ ~PoolLifecycleBusy("nfs-nas")
+            /\ NoIndeterminatePvcWriteAnywhere
     /\ quiescenceVerifiable' = verifiable
     /\ UNCHANGED <<
         singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
@@ -353,6 +382,41 @@ SetQuiescenceVerifiable(verifiable) ==
         pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
         liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
         gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* Models an apiserver restart (process_start_time_seconds discontinuity) while an admitted PVC write
+\* is in-flight or timed out (including between Pass-1 and Pass-2 /metrics scrapes, r2 Finding #2):
+\* raw in-memory executing gauges and error counters on the restarted apiserver reset to 0
+\* ("RestartedCounterReset"), while the etcd Raft write remains in-flight (pvcAdmittedInFlight = TRUE)
+\* and process_start_time_seconds continuity breaks (quiescenceVerifiable' = FALSE).
+RestartApiServerResetCounters(p) ==
+    /\ p = "nfs-nas"
+    /\ quiescenceVerifiable = TRUE
+    /\ probeOnline = TRUE
+    /\ (\A b \in {"longhorn", "rook-ceph"} : ~gitBackendEnabled[b])
+    /\ gitPoolState[p] \in {"Creating", "Draining"}
+    /\ ~FenceQuiesced(p)
+    /\ ~createVerified[p]
+    /\ ~deleteVerified[p]
+    /\ pvcAdmittedInFlight[p] = TRUE
+    /\ pvcWriteState[p] \in {
+        "ExecutingPost",
+        "ExecutingPatch",
+        "TimedOutIndeterminatePost",
+        "TimedOutIndeterminatePatch"
+       }
+    /\ quiescenceVerifiable' = FALSE
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "RestartedCounterReset"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
+        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
+        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk,
+        cachedSlotDisk, physDiskState, gitDiskClaim, gitDiskSelector,
+        diskClaimPhase, cephClusterApplied, cephClusterDevices,
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
@@ -540,7 +604,7 @@ ReconcileStorageClusters ==
         gitDiskSelector, infraSynced
        >>
 
-\* --- Pillar 2 (Stage 1): Backends, Pre-Fenced Pool Creation, Verifiable Quiescence Drain + Tombstone ---
+\* --- Pillar 2 (Stage 1): Backends, Pre-Fenced Pool Creation, Two-Step Quiescence Drain + Tombstone ---
 
 EnableBackend(b) ==
     /\ b = "nfs"
@@ -590,7 +654,7 @@ DisableBackend(b) ==
         cephReplicaSize, clustersSynced
        >>
 
-\* --- Multi-APIServer Fence Propagation, Separated Timer Expiry, & Observable Quiescence Verification ---
+\* --- Multi-APIServer Fence Propagation, Separated Timer Expiry, & Two-Step Split /metrics Observation ---
 
 \* Step 1 of Fence Activation: ValidatingAdmissionPolicy + Binding (ark-pvc-fence-<pool>,
 \* failurePolicy: Fail) is created in etcd and begins propagating across kube-apiserver replicas.
@@ -613,8 +677,8 @@ PropagateFencePartial(p) ==
        >>
 
 \* Step 2 of Fence Activation: ark-control-plane enumerates ALL control-plane kube-apiserver
-\* endpoints and verifies EVERY endpoint individually rejects the DryRun:["All"] PVC CREATE
-\* probe in ark-images with 403 Forbidden citing ark-pvc-fence-<pool> ("AllEnforced").
+\* endpoints and verifies EVERY endpoint individually rejects DryRun:["All"] PVC create & SSA apply
+\* probes in ark-images with 403 Forbidden citing ark-pvc-fence-<pool> ("AllEnforced").
 ConfirmAllApiServersEnforced(p) ==
     /\ gitPoolState[p] \in {"Creating", "Draining"}
     /\ fenceState[p] = "Partial"
@@ -635,8 +699,8 @@ ConfirmAllApiServersEnforced(p) ==
 
 \* Step 3a (Separated Poll / Request-Timeout Timer Expiration — #21 r1 Finding #1):
 \* Wall-clock wait / poll timer expiration NEVER assumes ~pvcAdmittedInFlight[p]!
-\* The timer may expire while a pre-fence admitted PVC write is STILL executing inside
-\* kube-apiserver OR still pending indeterminate Raft commit inside etcd after an API timeout.
+\* The timer may expire while a pre-fence admitted POST or SSA PATCH PVC write is STILL executing
+\* inside kube-apiserver OR still pending indeterminate Raft commit inside etcd after an API timeout.
 ExpireFenceWaitTimer(p) ==
     /\ gitPoolState[p] \in {"Creating", "Draining"}
     /\ fenceState[p] = "AllEnforced"
@@ -654,18 +718,43 @@ ExpireFenceWaitTimer(p) ==
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Step 3b (Observable Per-APIServer Quiescence Verification — r1 Finding #1):
-\* ark-control-plane scrapes /metrics directly on EVERY kube-apiserver endpoint AFTER AllEnforced
-\* and transitions to "Quiesced" ONLY when:
-\*   (1) quiescenceVerifiable = TRUE (APF FlowSchema ark-pvc-create + /metrics + pod baseline valid),
-\*   (2) ~ApiServerPvcHandlerExecuting(p) (0 executing requests in priority_level ark-pvc-create & exempt),
-\*   (3) ~ApiServerPvcWriteIndeterminate(p) (0 request terminations / 5xx / 504 / 499 / etcd create errors).
-\* Notice VerifyFenceQuiesced NEVER reads etcd's internal pvcAdmittedInFlight[p] ghost state!
-VerifyFenceQuiesced(p) ==
+\* Step 3b-1 (Two-Step /metrics Scrape Pass 1 — Confirm in_flight == 0 Across All APIServers, r2 #1 & #2):
+\* Because client_golang 1.19.1 Registry.Gather() (registry.go:412-521) collects metric families
+\* sequentially without an atomic cross-collector snapshot, a single /metrics scrape can read
+\* error_counter == 0 first, then an in-flight request times out (bumping error_counter and releasing
+\* its execution seat), and finally read executing == 0!
+\* Pass 1 scrapes /metrics on EVERY kube-apiserver AFTER AllEnforced solely to confirm
+\* ~ApiServerPvcHandlerExecuting(p) (0 executing requests across create + patch APF & exempt),
+\* recording "InFlightZeroObserved" WITHOUT trusting Pass-1 error counters.
+ObserveFenceInFlightZero(p) ==
     /\ quiescenceVerifiable = TRUE
     /\ gitPoolState[p] \in {"Creating", "Draining"}
     /\ fenceState[p] \in {"AllEnforced", "WaitElapsed"}
     /\ ~ApiServerPvcHandlerExecuting(p)
+    /\ fenceState' = [fenceState EXCEPT ![p] = "InFlightZeroObserved"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* Step 3b-2 (Two-Step /metrics Scrape Pass 2 — Separate Follow-Up Scrape Strictly After Pass 1, r2 #1 & #2):
+\* Strictly AFTER Pass 1 ("InFlightZeroObserved") completed across all apiservers, ark-control-plane
+\* performs a SEPARATE follow-up /metrics scrape on EVERY kube-apiserver endpoint and transitions to
+\* "Quiesced" ONLY when:
+\*   (1) quiescenceVerifiable = TRUE (process_start_time_seconds & pod UID/RestartCount unchanged),
+\*   (2) ~ApiServerPvcWriteIndeterminate(p) (cumulative POST/PATCH/APPLY error & timeout counters == 0).
+\* Notice neither Pass 1 nor Pass 2 ever reads etcd's internal pvcAdmittedInFlight[p] ghost state!
+VerifyFenceQuiesced(p) ==
+    /\ quiescenceVerifiable = TRUE
+    /\ gitPoolState[p] \in {"Creating", "Draining"}
+    /\ fenceState[p] = "InFlightZeroObserved"
     /\ ~ApiServerPvcWriteIndeterminate(p)
     /\ fenceState' = [fenceState EXCEPT ![p] = "Quiesced"]
     /\ UNCHANGED <<
@@ -680,7 +769,7 @@ VerifyFenceQuiesced(p) ==
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* --- Pre-Fenced New Pool Creation with Split Check/Create & Verifiable Quiescence Scope ---
+\* --- Pre-Fenced New Pool Creation with Split Check/Create & Two-Step Quiescence Scope ---
 
 BeginCreateNfsPool ==
     /\ quiescenceVerifiable = TRUE
@@ -766,16 +855,17 @@ CommitCreateNfsPoolToGit ==
         cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
-\* Fail-Closed Abort on Create: fires when orphan PVCs exist, when fence propagation or drain poll
-\* window expires without verified quiescence (~FenceQuiesced), when write completion is indeterminate,
-\* or when cluster quiescence verification becomes unsupported/unavailable (~quiescenceVerifiable).
+\* Fail-Closed Abort on Create: fires when orphan PVCs exist, when Pass 1 or Pass 2 fails to reach
+\* verified quiescence (~FenceQuiesced), when POST/PATCH/APPLY write completion is indeterminate,
+\* or when process_start_time_seconds continuity / quiescence scope is lost (~quiescenceVerifiable).
 AbortCreateNfsPool ==
     /\ gitPoolState["nfs-nas"] = "Creating"
     /\ (pvcPending["nfs-nas"] = TRUE
         \/ pvcBound["nfs-nas"] = TRUE
         \/ ~FenceQuiesced("nfs-nas")
         \/ ~quiescenceVerifiable
-        \/ ApiServerPvcWriteIndeterminate("nfs-nas"))
+        \/ ApiServerPvcWriteIndeterminate("nfs-nas")
+        \/ pvcWriteState["nfs-nas"] = "RestartedCounterReset")
     /\ gitPoolState' = [gitPoolState EXCEPT !["nfs-nas"] = "Absent"]
     /\ fenceState' = [fenceState EXCEPT !["nfs-nas"] = "None"]
     /\ createVerified' = [createVerified EXCEPT !["nfs-nas"] = FALSE]
@@ -798,7 +888,8 @@ AbortCreateHciPool(p) ==
         \/ pvcBound[p] = TRUE
         \/ ~FenceQuiesced(p)
         \/ ~quiescenceVerifiable
-        \/ ApiServerPvcWriteIndeterminate(p))
+        \/ ApiServerPvcWriteIndeterminate(p)
+        \/ pvcWriteState[p] = "RestartedCounterReset")
     /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Absent"]
     /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
     /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
@@ -831,7 +922,7 @@ ReleaseCreateFenceAfterLiveSC(p) ==
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* --- Multi-Stage Safe DeleteStoragePool with Verifiable Quiescence + Tombstone ---
+\* --- Multi-Stage Safe DeleteStoragePool with Two-Step Verifiable Quiescence + Tombstone ---
 
 BeginDrainPool(p) ==
     /\ p # "local-path"
@@ -929,7 +1020,8 @@ AbortDrainPool(p) ==
         \/ inFlightAllocPool = p
         \/ ~FenceQuiesced(p)
         \/ ~quiescenceVerifiable
-        \/ ApiServerPvcWriteIndeterminate(p))
+        \/ ApiServerPvcWriteIndeterminate(p)
+        \/ pvcWriteState[p] = "RestartedCounterReset")
     /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Active"]
     /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
@@ -1032,16 +1124,23 @@ CancelArkAllocation(p) ==
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* --- Separation of External PVC Admission, API Timeout (Indeterminate etcd Write), & Persistence ---
+\* --- Separation of External PVC Admission (POST Create & SSA PATCH Create), Timeout, & Persistence ---
 
-\* Stage 1 of External PVC Create: kube-apiserver admission decision ("Executing" inside APF).
-AdmitExternalPVC(p) ==
+\* Stage 1 of External PVC Create (r2 Finding #1):
+\* Models both HTTP POST ("CreatePost" -> APF verb "create", /metrics verb "POST") and Server-Side
+\* Apply HTTP PATCH on a non-existent PVC ("ApplyPatch" -> APF verb "patch", /metrics verb "APPLY"/"PATCH"
+\* per K8s 1.32.3 requestinfo.go:123-170 & handlers/patch.go:580-652).
+AdmitExternalPVC(p, verb) ==
+    /\ verb \in PvcRequestVerbs
     /\ ExternalPvcRaceTarget(p)
     /\ ~FenceEnforcedEverywhere(p)
     /\ NoActiveOrInFlightPVC
+    /\ ~(ClaimedDisksFor("Longhorn") # {} /\ ClaimedDisksFor("RookCeph") # {})
+    /\ (p \in CreateableHciPools \/ (\A id \in PhysDisks : gitDiskClaim[id] = "None"))
     /\ (\A q \in Pools : PoolLifecycleBusy(q) => q = p)
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = TRUE]
-    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Executing"]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] =
+        IF verb = "CreatePost" THEN "ExecutingPost" ELSE "ExecutingPatch"]
     /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT
         ![p] = (gitPoolState[p] \in {"Absent", "Creating", "Tombstoned"})]
     /\ UNCHANGED <<
@@ -1055,12 +1154,18 @@ AdmitExternalPVC(p) ==
         cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Stage 2a of External PVC Create: admitted PVC commits in etcd (either before API timeout from
-\* "Executing", OR AFTER kube-apiserver --request-timeout from "TimedOutIndeterminate" per etcd v3.5
-\* Operation Completed semantics!).
+\* Stage 2a of External PVC Create: admitted POST or SSA PATCH PVC commits in etcd (either before API
+\* timeout from "ExecutingPost"/"ExecutingPatch", OR AFTER kube-apiserver --request-timeout / restart
+\* from "TimedOutIndeterminatePost"/"TimedOutIndeterminatePatch"/"RestartedCounterReset").
 PersistAdmittedPVC(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
-    /\ pvcWriteState[p] \in {"Executing", "TimedOutIndeterminate"}
+    /\ pvcWriteState[p] \in {
+        "ExecutingPost",
+        "ExecutingPatch",
+        "TimedOutIndeterminatePost",
+        "TimedOutIndeterminatePatch",
+        "RestartedCounterReset"
+       }
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
     /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
     /\ pvcPending' = [pvcPending EXCEPT ![p] = TRUE]
@@ -1082,7 +1187,7 @@ PersistAdmittedPVC(p) ==
 \* etcd write (executing drops to 0, 0 indeterminate errors recorded, 0 etcd object persisted).
 FailAdmittedPVC(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
-    /\ pvcWriteState[p] = "Executing"
+    /\ pvcWriteState[p] \in {"ExecutingPost", "ExecutingPatch"}
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
     /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
     /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT ![p] = FALSE]
@@ -1097,18 +1202,21 @@ FailAdmittedPVC(p) ==
         cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Stage 2c of External PVC Create (r1 Finding #1 — API Timeout / Storage Error Indeterminacy):
+\* Stage 2c of External PVC Create (r1 Finding #1 & r2 Findings #1/#2 — API Timeout Indeterminacy):
 \* kube-apiserver --request-timeout (504), 5xx, or client cancel exits the kube-apiserver handler
-\* (~ApiServerPvcHandlerExecuting(p)), latching ApiServerPvcWriteIndeterminate(p) = TRUE on /metrics
-\* WHILE the etcd Raft proposal remains in-flight (pvcAdmittedInFlight[p] = TRUE) and may STILL
-\* commit later via PersistAdmittedPVC(p)!
+\* (~ApiServerPvcHandlerExecuting(p)), incrementing the cumulative POST or PATCH/APPLY error/timeout
+\* counter on /metrics ("TimedOutIndeterminatePost" or "TimedOutIndeterminatePatch") WHILE the etcd
+\* Raft proposal remains in-flight (pvcAdmittedInFlight[p] = TRUE) and may STILL commit later!
 TimeoutAdmittedPVCIndeterminate(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
-    /\ pvcWriteState[p] = "Executing"
+    /\ pvcWriteState[p] \in {"ExecutingPost", "ExecutingPatch"}
     /\ ~(ClaimedDisksFor("Longhorn") # {} /\ ClaimedDisksFor("RookCeph") # {})
     /\ (PoolLifecycleBusy(p)
         \/ (p = "nfs-nas" /\ (\A id \in PhysDisks : gitDiskClaim[id] = "None")))
-    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "TimedOutIndeterminate"]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] =
+        IF pvcWriteState[p] = "ExecutingPost"
+        THEN "TimedOutIndeterminatePost"
+        ELSE "TimedOutIndeterminatePatch"]
     /\ UNCHANGED <<
         singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
         cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
@@ -1125,7 +1233,11 @@ TimeoutAdmittedPVCIndeterminate(p) ==
 \* an uncommitted timed-out proposal dropped by etcd is resolved and clean baseline is restored.
 ResolveDroppedIndeterminatePVC(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
-    /\ pvcWriteState[p] = "TimedOutIndeterminate"
+    /\ pvcWriteState[p] \in {
+        "TimedOutIndeterminatePost",
+        "TimedOutIndeterminatePatch",
+        "RestartedCounterReset"
+       }
     /\ ~PoolLifecycleBusy(p)
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
     /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
@@ -1307,6 +1419,7 @@ Next ==
     \/ \E pn \in Nodes, tn \in Nodes : ReportNodeDisks(pn, tn)
     \/ \E on \in BOOLEAN : SetProbeOnline(on)
     \/ \E v \in BOOLEAN : SetQuiescenceVerifiable(v)
+    \/ \E p \in Pools : RestartApiServerResetCounters(p)
     \/ \E id \in SwappableSdbDisks : SwapOrReplaceDisk(id)
     \/ ReconcileStage1Bootstrap
     \/ \E p \in Pools : ApplySinglePoolInfra(p)
@@ -1319,6 +1432,7 @@ Next ==
     \/ \E p \in Pools : PropagateFencePartial(p)
     \/ \E p \in Pools : ConfirmAllApiServersEnforced(p)
     \/ \E p \in Pools : ExpireFenceWaitTimer(p)
+    \/ \E p \in Pools : ObserveFenceInFlightZero(p)
     \/ \E p \in Pools : VerifyFenceQuiesced(p)
     \/ BeginCreateNfsPool
     \/ \E p \in CreateableHciPools : BeginCreateHciPool(p)
@@ -1336,7 +1450,7 @@ Next ==
     \/ \E p \in Pools : StartArkAllocation(p)
     \/ \E p \in Pools : CompleteArkAllocation(p)
     \/ \E p \in Pools : CancelArkAllocation(p)
-    \/ \E p \in Pools : AdmitExternalPVC(p)
+    \/ \E p \in Pools, verb \in PvcRequestVerbs : AdmitExternalPVC(p, verb)
     \/ \E p \in Pools : PersistAdmittedPVC(p)
     \/ \E p \in Pools : FailAdmittedPVC(p)
     \/ \E p \in Pools : TimeoutAdmittedPVCIndeterminate(p)
@@ -1459,9 +1573,10 @@ Stage1NeverRevertsDay2 ==
         /\ \A p \in Pools : (gitPoolState[p] = "Tombstoned" => FenceQuiesced(p))
         /\ \A b \in Backends : (~gitBackendEnabled[b] => liveBackendState[b] = "Standby")
 
-\* r2 Finding #2 & #21 r1 Finding #2 (Strengthened):
-\* Final 0-PVC delete verification requires Draining, full FenceQuiesced (NOT Partial/AllEnforced/WaitElapsed),
-\* ZERO unfinished external PVC admissions (~pvcAdmittedInFlight[p]), live StorageClass fenced, and 0 Ark allocs.
+\* r2 Finding #2, #21 r1 Finding #2, & #21 r2 Findings #1/#2 (Strengthened):
+\* Final 0-PVC delete verification requires Draining, full two-step FenceQuiesced (NOT Partial,
+\* AllEnforced, WaitElapsed, or Pass-1-only InFlightZeroObserved), ZERO unfinished POST or SSA PATCH
+\* external PVC admissions (~pvcAdmittedInFlight[p]), live StorageClass fenced, and 0 Ark allocs.
 PoolDeleteVerifiedRequiresFence ==
     \A p \in Pools :
         deleteVerified[p] =>
@@ -1471,12 +1586,12 @@ PoolDeleteVerifiedRequiresFence ==
             /\ livePoolExists[p] = FALSE
             /\ inFlightAllocPool # p
 
-\* r2 Finding #2, r3 Findings #1 & #2, & #21 r1 Findings #1 & #2 (Strengthened):
-\* (1) A Tombstoned pool permanently keeps its quiesced admission fence active (FenceQuiesced, NOT Partial),
-\*     never exists as a live StorageClass, and NEVER has any in-flight (~pvcAdmittedInFlight), Pending,
-\*     Bound, or Ark-allocating PVC.
-\* (2) Any external PVC admitted or persisted while a pool name had no active pool ("Absent",
-\*     "Creating", or "Tombstoned" under mutation) can NEVER be adopted or bound by an Active pool.
+\* r2 Finding #2, r3 Findings #1 & #2, #21 r1 Findings #1 & #2, & #21 r2 Findings #1 & #2:
+\* (1) A Tombstoned pool permanently keeps its two-step quiesced admission fence active (FenceQuiesced),
+\*     never exists as a live StorageClass, and NEVER has any in-flight (~pvcAdmittedInFlight, covering
+\*     both CreatePost and ApplyPatch), Pending, Bound, or Ark-allocating PVC.
+\* (2) Any external POST or SSA PATCH PVC admitted or persisted while a pool name had no active pool
+\*     ("Absent", "Creating", or "Tombstoned" under mutation) can NEVER be adopted or bound by an Active pool.
 NoPendingOrBoundPVCOnTombstonedPool ==
     \A p \in Pools :
         /\ ((gitPoolState[p] = "Tombstoned") =>
