@@ -40,9 +40,24 @@ function assertStorageInvariants(name, lineNum, cur) {
     throw new Error(`${name}:${lineNum} arkAllocClass=EmptyDefault`);
   }
   for (const p of POOLS) {
+    const inFlightExpected = cur.pvcWriteState?.[p] !== "Clean";
+    if (cur.pvcAdmittedInFlight?.[p] !== inFlightExpected) {
+      throw new Error(`${name}:${lineNum} pvcAdmittedInFlight/pvcWriteState mismatch on ${p}`);
+    }
+    if (cur.deleteVerified?.[p] === true) {
+      if (
+        cur.gitPoolState?.[p] !== "Draining" ||
+        cur.fenceState?.[p] !== "Quiesced" ||
+        cur.pvcAdmittedInFlight?.[p] !== false ||
+        cur.livePoolExists?.[p] !== false ||
+        cur.inFlightAllocPool === p
+      ) {
+        throw new Error(`${name}:${lineNum} deleteVerified invariant violated on ${p}`);
+      }
+    }
     if (cur.gitPoolState?.[p] === "Tombstoned") {
       if (
-        !["AllEnforced", "Quiesced"].includes(cur.fenceState?.[p]) ||
+        cur.fenceState?.[p] !== "Quiesced" ||
         cur.livePoolExists?.[p] !== false ||
         cur.pvcAdmittedInFlight?.[p] !== false ||
         cur.pvcPending?.[p] !== false ||
@@ -108,7 +123,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "BeginCreateNfsPool", p: (_, c) => c.gitPoolState["nfs-nas"] === "Creating" },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"], p: (_, c) => c.fenceState["nfs-nas"] === "Quiesced" },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"], p: (_, c) => c.fenceState["nfs-nas"] === "Quiesced" },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["nfs-nas"], p: (_, c) => c.createVerified["nfs-nas"] === true },
       {
         a: "CommitCreateNfsPoolToGit",
@@ -131,17 +146,24 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "BeginDrainPool", params: ["nfs-nas"] },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
+      { a: "ExpireFenceWaitTimer", params: ["nfs-nas"], p: (_, c) => c.fenceState["nfs-nas"] === "WaitElapsed" },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"], p: (_, c) => c.fenceState["nfs-nas"] === "Quiesced" },
       { a: "FenceLivePoolStorageClass", params: ["nfs-nas"] },
       {
         a: "VerifyZeroPVCsBeforeCommit",
         params: ["nfs-nas"],
-        p: (_, c) => c.deleteVerified["nfs-nas"] === true && c.fenceState["nfs-nas"] === "Quiesced",
+        p: (_, c) =>
+          c.deleteVerified["nfs-nas"] === true &&
+          c.fenceState["nfs-nas"] === "Quiesced" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === false,
       },
       {
         a: "CommitDeletePoolToGit",
         params: ["nfs-nas"],
-        p: (_, c) => c.gitPoolState["nfs-nas"] === "Tombstoned" && c.fenceState["nfs-nas"] === "Quiesced",
+        p: (_, c) =>
+          c.gitPoolState["nfs-nas"] === "Tombstoned" &&
+          c.fenceState["nfs-nas"] === "Quiesced" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === false,
       },
       { a: "ReconcileStorageInfra" },
     ],
@@ -161,6 +183,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "ReportNodeDisks", params: ["n1", "n1"] },
       { a: "SwapOrReplaceDisk", params: ["id_d1"] },
       { a: "BeginCreateHciPool", params: ["longhorn-rwx"] },
+      { a: "VerifyFenceQuiesced", params: ["longhorn-rwx"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["longhorn-rwx"] },
       {
         a: "ProvisionDiskForLonghorn",
@@ -170,6 +193,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["longhorn-rwx"] },
       { a: "CompleteGuidedTalosMount", params: ["sdb", "id_d1"] },
       { a: "BeginCreateHciPool", params: ["ceph-rbd"] },
+      { a: "VerifyFenceQuiesced", params: ["ceph-rbd"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["ceph-rbd"] },
       {
         a: "ProvisionDiskForRookCeph",
@@ -197,11 +221,15 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
     [
       { a: "SetProbeOnline", params: [false] },
       { a: "SetProbeOnline", params: [true] },
+      { a: "SetQuiescenceVerifiable", params: [false], p: (_, c) => c.quiescenceVerifiable === false },
+      { a: "SetQuiescenceVerifiable", params: [true], p: (_, c) => c.quiescenceVerifiable === true },
       { a: "BeginCreateHciPool", params: ["longhorn-rwx"] },
+      { a: "VerifyFenceQuiesced", params: ["longhorn-rwx"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["longhorn-rwx"] },
       { a: "ProvisionDiskForLonghorn", params: ["sdb", "id_d1"] },
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["longhorn-rwx"] },
       { a: "BeginCreateHciPool", params: ["ceph-rbd"] },
+      { a: "VerifyFenceQuiesced", params: ["ceph-rbd"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["ceph-rbd"] },
       { a: "ProvisionDiskForRookCeph", params: ["sdc", "id_d2"] },
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["ceph-rbd"] },
@@ -235,6 +263,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       },
       { a: "CleanupExternalPendingPVC", params: ["nfs-nas"] },
       { a: "BeginCreateNfsPool" },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["nfs-nas"] },
       { a: "CommitCreateNfsPoolToGit" },
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["nfs-nas"] },
@@ -247,22 +276,29 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
       {
-        a: "PersistAdmittedPVC",
+        a: "ExpireFenceWaitTimer",
         params: ["nfs-nas"],
-        p: (_, c) => c.pvcPending["nfs-nas"] === true && c.fenceState["nfs-nas"] === "AllEnforced",
+        p: (_, c) => c.fenceState["nfs-nas"] === "WaitElapsed" && c.pvcAdmittedInFlight["nfs-nas"] === true,
       },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
       {
         a: "AbortDrainPool",
         params: ["nfs-nas"],
-        p: (_, c) => c.gitPoolState["nfs-nas"] === "Active" && c.fenceState["nfs-nas"] === "None",
+        p: (_, c) =>
+          c.gitPoolState["nfs-nas"] === "Active" &&
+          c.fenceState["nfs-nas"] === "None" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === true,
+      },
+      {
+        a: "PersistAdmittedPVC",
+        params: ["nfs-nas"],
+        p: (_, c) => c.pvcPending["nfs-nas"] === true,
       },
       { a: "CleanupExternalPendingPVC", params: ["nfs-nas"] },
       { a: "BeginDrainPool", params: ["nfs-nas"] },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
       {
-        a: "WaitFenceQuiescenceBarrier",
+        a: "VerifyFenceQuiesced",
         params: ["nfs-nas"],
         p: (_, c) => c.fenceState["nfs-nas"] === "Quiesced",
       },
@@ -312,6 +348,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
     "storage_05_same_slot_same_size_swap_blocks_wipe.ndjson",
     [
       { a: "BeginCreateHciPool", params: ["ceph-rbd"] },
+      { a: "VerifyFenceQuiesced", params: ["ceph-rbd"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["ceph-rbd"] },
       {
         a: "ProvisionDiskForRookCeph",
@@ -333,6 +370,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
           c.cephClusterDevices.length === 0,
       },
       { a: "BeginCreateHciPool", params: ["longhorn-rwx"] },
+      { a: "VerifyFenceQuiesced", params: ["longhorn-rwx"] },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["longhorn-rwx"] },
       { a: "ProvisionDiskForLonghorn", params: ["sdc", "id_d2"] },
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["longhorn-rwx"] },
@@ -357,19 +395,36 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "AdmitExternalPVC", params: ["nfs-nas"], p: (_, c) => c.admittedWithoutActivePool["nfs-nas"] === true },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
-      { a: "PersistAdmittedPVC", params: ["nfs-nas"], p: (_, c) => c.pvcPending["nfs-nas"] === true },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
+      {
+        a: "ExpireFenceWaitTimer",
+        params: ["nfs-nas"],
+        p: (_, c) => c.fenceState["nfs-nas"] === "WaitElapsed" && c.pvcAdmittedInFlight["nfs-nas"] === true,
+      },
+      {
+        a: "TimeoutAdmittedPVCIndeterminate",
+        params: ["nfs-nas"],
+        p: (_, c) => c.pvcWriteState["nfs-nas"] === "TimedOutIndeterminate",
+      },
       {
         a: "AbortCreateNfsPool",
-        p: (_, c) => c.gitPoolState["nfs-nas"] === "Absent" && c.fenceState["nfs-nas"] === "None",
+        p: (_, c) =>
+          c.gitPoolState["nfs-nas"] === "Absent" &&
+          c.fenceState["nfs-nas"] === "None" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === true,
       },
+      { a: "PersistAdmittedPVC", params: ["nfs-nas"], p: (_, c) => c.pvcPending["nfs-nas"] === true },
       { a: "CleanupExternalPendingPVC", params: ["nfs-nas"] },
+      { a: "BeginCreateNfsPool" },
+      { a: "PropagateFencePartial", params: ["nfs-nas"] },
+      { a: "SetQuiescenceVerifiable", params: [false] },
+      { a: "AbortCreateNfsPool", p: (_, c) => c.gitPoolState["nfs-nas"] === "Absent" },
+      { a: "SetQuiescenceVerifiable", params: [true] },
       { a: "BeginCreateNfsPool" },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "AdmitExternalPVC", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
       { a: "FailAdmittedPVC", params: ["nfs-nas"], p: (_, c) => c.pvcAdmittedInFlight["nfs-nas"] === false },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"], p: (_, c) => c.fenceState["nfs-nas"] === "Quiesced" },
       { a: "VerifyZeroOrphanPVCsForCreate", params: ["nfs-nas"], p: (_, c) => c.createVerified["nfs-nas"] === true },
       {
         a: "CommitCreateNfsPoolToGit",
@@ -401,6 +456,7 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
     "storage_07_drain_prefence_inflight_persist_abort_and_quiesced_tombstone.ndjson",
     [
       { a: "BeginCreateNfsPool" },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"] },
       { a: "CommitCreateNfsPoolToGit" },
       { a: "ReleaseCreateFenceAfterLiveSC", params: ["nfs-nas"] },
       { a: "AdmitExternalPVC", params: ["nfs-nas"], p: (_, c) => c.pvcAdmittedInFlight["nfs-nas"] === true },
@@ -408,35 +464,57 @@ export function runStorageDay2Checks(tracesDir = path.resolve(process.cwd(), "tr
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
       {
-        a: "PersistAdmittedPVC",
+        a: "ExpireFenceWaitTimer",
         params: ["nfs-nas"],
-        p: (_, c) => c.pvcPending["nfs-nas"] === true && c.fenceState["nfs-nas"] === "AllEnforced",
+        p: (_, c) => c.fenceState["nfs-nas"] === "WaitElapsed" && c.pvcAdmittedInFlight["nfs-nas"] === true,
       },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
-      { a: "FenceLivePoolStorageClass", params: ["nfs-nas"] },
+      {
+        a: "TimeoutAdmittedPVCIndeterminate",
+        params: ["nfs-nas"],
+        p: (_, c) => c.pvcWriteState["nfs-nas"] === "TimedOutIndeterminate",
+      },
       {
         a: "AbortDrainPool",
         params: ["nfs-nas"],
-        p: (_, c) => c.gitPoolState["nfs-nas"] === "Active" && c.fenceState["nfs-nas"] === "None",
+        p: (_, c) =>
+          c.gitPoolState["nfs-nas"] === "Active" &&
+          c.fenceState["nfs-nas"] === "None" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === true,
+      },
+      {
+        a: "PersistAdmittedPVC",
+        params: ["nfs-nas"],
+        p: (_, c) => c.pvcPending["nfs-nas"] === true,
       },
       { a: "ReconcileStorageInfra", p: (_, c) => c.livePoolExists["nfs-nas"] === true },
       { a: "BindExternalPendingPVC", params: ["nfs-nas"], p: (_, c) => c.pvcBound["nfs-nas"] === true },
       { a: "DeleteTenantPVC", params: ["nfs-nas"] },
+      { a: "AdmitExternalPVC", params: ["nfs-nas"] },
       { a: "BeginDrainPool", params: ["nfs-nas"] },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
+      { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
+      { a: "TimeoutAdmittedPVCIndeterminate", params: ["nfs-nas"] },
       { a: "AbortDrainPool", params: ["nfs-nas"] },
+      {
+        a: "ResolveDroppedIndeterminatePVC",
+        params: ["nfs-nas"],
+        p: (_, c) => c.pvcAdmittedInFlight["nfs-nas"] === false && c.pvcWriteState["nfs-nas"] === "Clean",
+      },
       { a: "AdmitExternalPVC", params: ["nfs-nas"] },
       { a: "BeginDrainPool", params: ["nfs-nas"] },
       { a: "PropagateFencePartial", params: ["nfs-nas"] },
       { a: "ConfirmAllApiServersEnforced", params: ["nfs-nas"] },
       { a: "FailAdmittedPVC", params: ["nfs-nas"] },
-      { a: "WaitFenceQuiescenceBarrier", params: ["nfs-nas"] },
+      { a: "VerifyFenceQuiesced", params: ["nfs-nas"] },
       { a: "FenceLivePoolStorageClass", params: ["nfs-nas"] },
       { a: "VerifyZeroPVCsBeforeCommit", params: ["nfs-nas"] },
       {
         a: "CommitDeletePoolToGit",
         params: ["nfs-nas"],
-        p: (_, c) => c.gitPoolState["nfs-nas"] === "Tombstoned" && c.fenceState["nfs-nas"] === "Quiesced",
+        p: (_, c) =>
+          c.gitPoolState["nfs-nas"] === "Tombstoned" &&
+          c.fenceState["nfs-nas"] === "Quiesced" &&
+          c.pvcAdmittedInFlight["nfs-nas"] === false,
       },
       { a: "ReconcileStorageInfra" },
     ],
@@ -496,30 +574,32 @@ const MUTATION_CASES = [
       "CommitDeletePoolToGit(p) ==",
       '    /\\ gitPoolState[p] = "Draining"',
       "    /\\ deleteVerified[p] = TRUE",
-      "    /\\ FenceInstalled(p)",
+      "    /\\ DrainFenceReadyForFinalCheck(p)",
       "    /\\ ~livePoolExists[p]",
       '    /\\ gitPoolState\' = [gitPoolState EXCEPT ![p] = "Tombstoned"]',
       "    /\\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]",
       "    /\\ infraSynced' = FALSE",
       "    /\\ UNCHANGED <<",
-      "        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,",
-      "        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,",
-      "        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,",
+      "        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,",
+      "        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,",
+      "        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,",
+      "        fenceState, createVerified, pvcAdmittedInFlight, pvcWriteState,",
     ].join("\n"),
     replacement: [
       "CommitDeletePoolToGit(p) ==",
       '    /\\ gitPoolState[p] = "Draining"',
       "    /\\ deleteVerified[p] = TRUE",
-      "    /\\ FenceInstalled(p)",
+      "    /\\ DrainFenceReadyForFinalCheck(p)",
       "    /\\ ~livePoolExists[p]",
       '    /\\ gitPoolState\' = [gitPoolState EXCEPT ![p] = "Tombstoned"]',
       '    /\\ fenceState\' = [fenceState EXCEPT ![p] = "None"]',
       "    /\\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]",
       "    /\\ infraSynced' = FALSE",
       "    /\\ UNCHANGED <<",
-      "        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,",
-      "        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,",
-      "        livePoolExists, gitDefaultPool, liveDefaultPools,",
+      "        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,",
+      "        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,",
+      "        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,",
+      "        createVerified, pvcAdmittedInFlight, pvcWriteState,",
     ].join("\n"),
   },
   {
@@ -544,7 +624,7 @@ const MUTATION_CASES = [
     ].join("\n"),
   },
   {
-    name: "SMUT-11-verify-without-fence",
+    name: "SMUT-11-verify-without-quiesced-fence",
     expectedInvariant: "PoolDeleteVerifiedRequiresFence",
     target: [
       "VerifyZeroPVCsBeforeCommit(p) ==",
@@ -555,6 +635,7 @@ const MUTATION_CASES = [
     replacement: [
       "VerifyZeroPVCsBeforeCommit(p) ==",
       '    /\\ gitPoolState[p] = "Draining"',
+      "    /\\ FenceInstalled(p)",
     ].join("\n"),
   },
   {
@@ -570,24 +651,21 @@ const MUTATION_CASES = [
       "    /\\ ~pvcBound[p]",
       "    /\\ createVerified' = [createVerified EXCEPT ![p] = TRUE]",
       "    /\\ UNCHANGED <<",
-      "        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,",
-      "        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,",
-      "        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,",
-      "        fenceState, deleteVerified, pvcAdmittedInFlight,",
-      "        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,",
-      "        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,",
-      "        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,",
-      "        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,",
-      "        clustersSynced",
+      "        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,",
+      "        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,",
+      "        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,",
+      "        liveDefaultPools, fenceState, deleteVerified, pvcAdmittedInFlight,",
+      "        pvcWriteState, admittedWithoutActivePool, pvcPending,",
+      "        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,",
+      "        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,",
+      "        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,",
+      "        cephReplicaSize, infraSynced, clustersSynced",
       "       >>",
       "",
-      "\\* Create Step (c1) CommitCreateNfsPoolToGit (SEPARATE transition after VerifyZeroOrphanPVCsForCreate!):",
-      '\\* Commits storage/infra/pools/nfs-nas.yaml ("Active") while KEEPING the temporary admission fence',
-      "\\* active until Flux reconciles and creates live StorageClass/nfs-nas.",
       "CommitCreateNfsPoolToGit ==",
       '    /\\ gitPoolState["nfs-nas"] = "Creating"',
       '    /\\ createVerified["nfs-nas"] = TRUE',
-      '    /\\ FenceQuiesced("nfs-nas")',
+      '    /\\ CreateFenceReadyForFinalCheck("nfs-nas")',
     ].join("\n"),
     replacement: [
       "VerifyZeroOrphanPVCsForCreate(p) ==",
@@ -598,42 +676,83 @@ const MUTATION_CASES = [
       "    /\\ ~pvcBound[p]",
       "    /\\ createVerified' = [createVerified EXCEPT ![p] = TRUE]",
       "    /\\ UNCHANGED <<",
-      "        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,",
-      "        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,",
-      "        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,",
-      "        fenceState, deleteVerified, pvcAdmittedInFlight,",
-      "        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,",
-      "        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,",
-      "        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,",
-      "        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,",
-      "        clustersSynced",
+      "        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,",
+      "        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,",
+      "        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,",
+      "        liveDefaultPools, fenceState, deleteVerified, pvcAdmittedInFlight,",
+      "        pvcWriteState, admittedWithoutActivePool, pvcPending,",
+      "        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,",
+      "        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,",
+      "        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,",
+      "        cephReplicaSize, infraSynced, clustersSynced",
       "       >>",
       "",
-      "\\* Create Step (c1) CommitCreateNfsPoolToGit (SEPARATE transition after VerifyZeroOrphanPVCsForCreate!):",
-      '\\* Commits storage/infra/pools/nfs-nas.yaml ("Active") while KEEPING the temporary admission fence',
-      "\\* active until Flux reconciles and creates live StorageClass/nfs-nas.",
       "CommitCreateNfsPoolToGit ==",
       '    /\\ gitPoolState["nfs-nas"] \\in {"Absent", "Creating"}',
       '    /\\ createVerified["nfs-nas"] = TRUE',
     ].join("\n"),
   },
   {
-    name: "SMUT-13-skip-quiescence-barrier",
+    name: "SMUT-13a-create-timer-expiry-assumes-inflight-complete",
     expectedInvariant: "NoPendingOrBoundPVCOnTombstonedPool",
-    target: "DrainFenceReadyForFinalCheck(p) == FenceQuiesced(p)",
-    replacement: "DrainFenceReadyForFinalCheck(p) == FenceEnforcedEverywhere(p)",
+    target: [
+      "VerifyFenceQuiesced(p) ==",
+      "    /\\ quiescenceVerifiable = TRUE",
+      '    /\\ gitPoolState[p] \\in {"Creating", "Draining"}',
+      '    /\\ fenceState[p] \\in {"AllEnforced", "WaitElapsed"}',
+      "    /\\ ~ApiServerPvcHandlerExecuting(p)",
+      "    /\\ ~ApiServerPvcWriteIndeterminate(p)",
+    ].join("\n"),
+    replacement: [
+      "VerifyFenceQuiesced(p) ==",
+      "    /\\ quiescenceVerifiable = TRUE",
+      '    /\\ gitPoolState[p] \\in {"Creating", "Draining"}',
+      '    /\\ fenceState[p] \\in {"AllEnforced", "WaitElapsed"}',
+      '    /\\ ((gitPoolState[p] = "Creating" /\\ fenceState[p] = "WaitElapsed")',
+      "        \\/ (~ApiServerPvcHandlerExecuting(p) /\\ ~ApiServerPvcWriteIndeterminate(p)))",
+    ].join("\n"),
+  },
+  {
+    name: "SMUT-13b-drain-timer-expiry-assumes-inflight-complete",
+    expectedInvariant: "PoolDeleteVerifiedRequiresFence",
+    target: [
+      "VerifyFenceQuiesced(p) ==",
+      "    /\\ quiescenceVerifiable = TRUE",
+      '    /\\ gitPoolState[p] \\in {"Creating", "Draining"}',
+      '    /\\ fenceState[p] \\in {"AllEnforced", "WaitElapsed"}',
+      "    /\\ ~ApiServerPvcHandlerExecuting(p)",
+      "    /\\ ~ApiServerPvcWriteIndeterminate(p)",
+    ].join("\n"),
+    replacement: [
+      "VerifyFenceQuiesced(p) ==",
+      "    /\\ quiescenceVerifiable = TRUE",
+      '    /\\ gitPoolState[p] \\in {"Creating", "Draining"}',
+      '    /\\ fenceState[p] \\in {"AllEnforced", "WaitElapsed"}',
+      '    /\\ ((gitPoolState[p] = "Draining" /\\ fenceState[p] = "WaitElapsed")',
+      "        \\/ (~ApiServerPvcHandlerExecuting(p) /\\ ~ApiServerPvcWriteIndeterminate(p)))",
+    ].join("\n"),
+  },
+  {
+    name: "SMUT-13c-timeout-indeterminate-etcd-write-ignored",
+    expectedInvariant: "NoPendingOrBoundPVCOnTombstonedPool",
+    target: [
+      "    /\\ ~ApiServerPvcHandlerExecuting(p)",
+      "    /\\ ~ApiServerPvcWriteIndeterminate(p)",
+    ].join("\n"),
+    replacement: "    /\\ ~ApiServerPvcHandlerExecuting(p)",
   },
   {
     name: "SMUT-14-partial-apiserver-propagation",
-    expectedInvariant: "NoPendingOrBoundPVCOnTombstonedPool",
+    expectedInvariant: "PoolDeleteVerifiedRequiresFence",
     target: "DrainFenceReadyForFinalCheck(p) == FenceQuiesced(p)",
-    replacement: 'DrainFenceReadyForFinalCheck(p) == (fenceState[p] \\in {"Partial", "Quiesced"} /\\ ~pvcAdmittedInFlight[p])',
+    replacement:
+      'DrainFenceReadyForFinalCheck(p) == (fenceState[p] \\in {"Partial", "Quiesced"} /\\ ~pvcAdmittedInFlight[p])',
   },
 ];
 
-export function runStorageDay2Mutations(tlaDir = process.cwd()) {
+export function runStorageDay2Mutations(tlaDir = process.cwd(), cfgFile = "StorageDay2.cfg") {
   const tlaSource = fs.readFileSync(path.join(tlaDir, "StorageDay2.tla"), "utf8");
-  const cfgSource = fs.readFileSync(path.join(tlaDir, "StorageDay2.cfg"), "utf8");
+  const cfgSource = fs.readFileSync(path.join(tlaDir, cfgFile), "utf8");
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ark-storage-day2-mut-"));
 
   try {
@@ -673,6 +792,7 @@ function parseCliArgs(argv) {
   const opts = {
     tracesDir: path.resolve(process.cwd(), "traces"),
     tlaDir: process.cwd(),
+    cfgFile: "StorageDay2.cfg",
     tracesOnly: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -687,6 +807,11 @@ function parseCliArgs(argv) {
         throw new Error("--tla-dir requires a value");
       }
       opts.tlaDir = path.resolve(argv[++i]);
+    } else if (arg === "--cfg-file") {
+      if (i + 1 >= argv.length) {
+        throw new Error("--cfg-file requires a value");
+      }
+      opts.cfgFile = argv[++i];
     } else if (arg === "--traces-only") {
       opts.tracesOnly = true;
     } else {
@@ -700,6 +825,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const opts = parseCliArgs(process.argv.slice(2));
   runStorageDay2Checks(opts.tracesDir);
   if (!opts.tracesOnly) {
-    runStorageDay2Mutations(opts.tlaDir);
+    runStorageDay2Mutations(opts.tlaDir, opts.cfgFile);
   }
 }

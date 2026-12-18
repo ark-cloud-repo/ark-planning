@@ -4,6 +4,7 @@ EXTENDS Naturals, FiniteSets
 VARIABLES
     singleNodeCluster,
     talosApiConfigured,
+    quiescenceVerifiable,
     probeOnline,
     cachedReportAuthor,
     sysPvcBound,
@@ -18,6 +19,7 @@ VARIABLES
     createVerified,
     deleteVerified,
     pvcAdmittedInFlight,
+    pvcWriteState,
     admittedWithoutActivePool,
     pvcPending,
     pvcCreatedWithoutActivePool,
@@ -39,6 +41,7 @@ VARIABLES
 vars == <<
     singleNodeCluster,
     talosApiConfigured,
+    quiescenceVerifiable,
     probeOnline,
     cachedReportAuthor,
     sysPvcBound,
@@ -53,6 +56,7 @@ vars == <<
     createVerified,
     deleteVerified,
     pvcAdmittedInFlight,
+    pvcWriteState,
     admittedWithoutActivePool,
     pvcPending,
     pvcCreatedWithoutActivePool,
@@ -82,7 +86,8 @@ SwappableSdbDisks == {"id_d1", "id_foreign"}
 
 BackendStates == {"Standby", "Activating", "Ready", "Degraded"}
 PoolGitStates == {"Absent", "Creating", "Active", "Draining", "Tombstoned"}
-FenceStates == {"None", "Partial", "AllEnforced", "Quiesced"}
+FenceStates == {"None", "Partial", "AllEnforced", "WaitElapsed", "Quiesced"}
+PvcWriteStates == {"Clean", "Executing", "TimedOutIndeterminate"}
 AllocTargets == Pools \cup {"None"}
 AllocClasses == Pools \cup {"None", "EmptyDefault"}
 DiskClaims == {"None", "Longhorn", "RookCeph"}
@@ -123,8 +128,22 @@ ClaimRecordedSlot(id) ==
 GitPoolPresent(p) == (gitPoolState[p] \in {"Active", "Draining"})
 
 FenceInstalled(p) == (fenceState[p] # "None")
-FenceEnforcedEverywhere(p) == (fenceState[p] \in {"AllEnforced", "Quiesced"})
+FenceEnforcedEverywhere(p) == (fenceState[p] \in {"AllEnforced", "WaitElapsed", "Quiesced"})
+FenceWaitTimerElapsed(p) == (fenceState[p] = "WaitElapsed")
 FenceQuiesced(p) == (fenceState[p] = "Quiesced")
+
+\* Directly observable kube-apiserver /metrics signals (WITHOUT reading etcd internal buffers!):
+\* (1) apiserver_flowcontrol_current_executing_requests{priority_level \in {"ark-pvc-create","exempt"}} > 0
+ApiServerPvcHandlerExecuting(p) == (pvcWriteState[p] = "Executing")
+
+\* (2) apiserver_request_terminations_total > 0, non-definite HTTP code (5xx/504/499) in
+\*     apiserver_request_total, etcd_request_errors_total > 0, or unattributed apiserver restart:
+\*     kube-apiserver handler has exited, yet etcd Raft write completion remains INDETERMINATE!
+ApiServerPvcWriteIndeterminate(p) == (pvcWriteState[p] = "TimedOutIndeterminate")
+
+NoIndeterminatePvcWriteAnywhere ==
+    \A q \in Pools : ~ApiServerPvcWriteIndeterminate(q)
+
 CreateFenceReadyForFinalCheck(p) == FenceQuiesced(p)
 DrainFenceReadyForFinalCheck(p) == FenceQuiesced(p)
 
@@ -149,7 +168,11 @@ ActivePvcPools ==
     {p \in Pools : pvcBound[p] = TRUE \/ pvcPending[p] = TRUE \/ pvcAdmittedInFlight[p] = TRUE}
 
 NoActiveOrInFlightPVC ==
-    /\ (\A q \in Pools : ~pvcBound[q] /\ ~pvcPending[q] /\ ~pvcAdmittedInFlight[q])
+    /\ (\A q \in Pools :
+            /\ ~pvcBound[q]
+            /\ ~pvcPending[q]
+            /\ ~pvcAdmittedInFlight[q]
+            /\ pvcWriteState[q] = "Clean")
     /\ inFlightAllocPool = "None"
 
 \* Out-of-band external PVC race targets:
@@ -167,13 +190,6 @@ PresentPhysDisks ==
     {liveSlotDisk[s] : s \in Slots}
 
 \* Runtime device resolution for Rook-Ceph OSD prepare and Talos UserVolumeConfig CEL:
-\* - "HwById" (/dev/disk/by-id/<wwn-or-unique-serial>, disk.wwid / disk.serial + disk.size):
-\*   matches ONLY physical disk `d` currently present on the node with `d = claimedId`,
-\*   `HasUniqueHwId(d)`, and `DiskSize(d) = expectedSize` (returns {} if swapped out!).
-\* - "SlotByPath" (/dev/disk/by-path/<bus_path>, disk.bus_path + disk.size):
-\*   resolves via `liveSlotDisk[slot]` + `SlotBusPath(slot)` + `expectedSize`, which hits
-\*   "id_foreign" after a same-slot, same-size swap in bay "sdb" (forbidden in Ark; modeled
-\*   explicitly so negative mutations SMUT-1 and SMUT-2 prove why by-path/bus_path is banned).
 ResolveClaimTarget(selKind, slot, claimedId, expectedSize) ==
     CASE selKind = "HwById" ->
             {d \in PresentPhysDisks :
@@ -200,10 +216,6 @@ LiveDiskClassification(id) ==
     ELSE IF physDiskState[id] \in {"ForeignData", "CephBlueStore"} \/ gitDiskClaim[id] # "None" THEN "IN_USE"
     ELSE "FREE_RAW"
 
-\* Live pre-apply re-verification via NodeDiskProbeService.ProbeNodeDisks:
-\* Fails closed when probe is offline, when unique hardware WWN/serial is unavailable
-\* (bus_path fallback is strictly banned!), when the physical disk currently in `slot`
-\* changed, or when the disk is not genuinely FREE_RAW.
 LiveVerifyFreeDisk(slot, id) ==
     /\ probeOnline = TRUE
     /\ slot \in Slots
@@ -220,6 +232,7 @@ LiveVerifyFreeDisk(slot, id) ==
 Init ==
     /\ singleNodeCluster \in BOOLEAN
     /\ talosApiConfigured = ~singleNodeCluster
+    /\ quiescenceVerifiable = TRUE
     /\ probeOnline = TRUE
     /\ cachedReportAuthor = [n \in Nodes |-> n]
     /\ sysPvcBound = TRUE
@@ -234,6 +247,7 @@ Init ==
     /\ createVerified = [p \in Pools |-> FALSE]
     /\ deleteVerified = [p \in Pools |-> FALSE]
     /\ pvcAdmittedInFlight = [p \in Pools |-> FALSE]
+    /\ pvcWriteState = [p \in Pools |-> "Clean"]
     /\ admittedWithoutActivePool = [p \in Pools |-> FALSE]
     /\ pvcPending = [p \in Pools |-> FALSE]
     /\ pvcCreatedWithoutActivePool = [p \in Pools |-> FALSE]
@@ -264,14 +278,14 @@ Init ==
     /\ infraSynced = TRUE
     /\ clustersSynced = TRUE
 
-\* --- Per-Node Probe Auth, Availability, & Same-Slot Same-Size Hot-Swap (r1 #2, r2 #1) ---
+\* --- Per-Node Probe Auth, Quiescence Verification Scope Gate, & Same-Slot Same-Size Hot-Swap ---
 
-\* NodeDiskProbeService.ReportNodeDisks: authenticated via K8s TokenReview
-\* (aud: ark-disk-probe) + Pod-to-Node binding (pod.Spec.NodeName == req.NodeName).
 ReportNodeDisks(podNode, targetNode) ==
     /\ podNode \in Nodes
     /\ targetNode \in Nodes
     /\ podNode = targetNode
+    /\ quiescenceVerifiable = TRUE
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ (\A q \in Pools : gitPoolState[q] \notin {"Creating", "Draining"})
     /\ (targetNode = "n1" => probeOnline = TRUE)
     /\ cachedReportAuthor' = [cachedReportAuthor EXCEPT ![targetNode] = podNode]
@@ -280,10 +294,10 @@ ReportNodeDisks(podNode, targetNode) ==
         THEN liveSlotDisk
         ELSE cachedSlotDisk
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, sysPvcBound,
-        gitBackendEnabled, liveBackendState, crdInstalled, gitPoolState,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled, gitPoolState,
         livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
+        createVerified, deleteVerified, pvcAdmittedInFlight, pvcWriteState,
         admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
         pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, physDiskState,
         gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
@@ -294,29 +308,58 @@ SetProbeOnline(online) ==
     /\ online \in BOOLEAN
     /\ probeOnline # online
     /\ (~online =>
+            /\ quiescenceVerifiable
             /\ infraSynced
             /\ gitPoolState["nfs-nas"] = "Absent"
             /\ NoActiveOrInFlightPVC
             /\ (physDiskState["id_d1"] = "Raw" \/ physDiskState["id_d2"] = "Raw"))
     /\ probeOnline' = online
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, cachedReportAuthor, sysPvcBound,
-        gitBackendEnabled, liveBackendState, crdInstalled, gitPoolState,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Same-slot, same-size hot-swap / physical replacement of bay "sdb" while unmounted on host:
-\* Swaps "id_d1" (100 GiB) <-> "id_foreign" (100 GiB) in the exact same bay "sdb"
-\* (preserving SlotBusPath("sdb") and DiskSize = 100), including AFTER Rook-Ceph claim commit
-\* or AFTER guided Talos patch issuance ("AwaitingTalosMount") before mount/OSD prepare!
+\* Scope Gate for Dynamic Pool Create / Delete (r1 #1):
+\* Models whether ALL kube-apiserver endpoints expose verifiable APF FlowSchema ("ark-pvc-create" +
+\* "exempt") + direct /metrics + clean restart baseline. When FALSE (unupgraded cluster, unreachable
+\* per-endpoint /metrics, or apiserver restart during create/drain), new pool create/delete is
+\* disabled or aborts Fail-Closed without guessing from --request-timeout!
+SetQuiescenceVerifiable(verifiable) ==
+    /\ verifiable \in BOOLEAN
+    /\ quiescenceVerifiable # verifiable
+    /\ IF ~verifiable
+       THEN /\ probeOnline = TRUE
+            /\ (\A b \in {"longhorn", "rook-ceph"} : ~gitBackendEnabled[b])
+            /\ \/ (infraSynced /\ gitPoolState["nfs-nas"] = "Absent" /\ NoActiveOrInFlightPVC)
+               \/ (gitPoolState["nfs-nas"] \in {"Creating", "Draining"}
+                   /\ ~FenceQuiesced("nfs-nas")
+                   /\ ~createVerified["nfs-nas"]
+                   /\ ~deleteVerified["nfs-nas"])
+       ELSE /\ ~PoolLifecycleBusy("nfs-nas")
+    /\ quiescenceVerifiable' = verifiable
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
+        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
+        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
 SwapOrReplaceDisk(newId) ==
     /\ newId \in SwappableSdbDisks
+    /\ quiescenceVerifiable = TRUE
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ (\A q \in Pools : gitPoolState[q] \notin {"Creating", "Draining"})
     /\ physDiskState["id_d2"] = "Raw"
     /\ liveSlotDisk["sdb"] # newId
@@ -324,15 +367,15 @@ SwapOrReplaceDisk(newId) ==
     /\ physDiskState[liveSlotDisk["sdb"]] \in {"Raw", "ForeignData", "RawNoStableId"}
     /\ liveSlotDisk' = [liveSlotDisk EXCEPT !["sdb"] = newId]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
        >>
 
 \* --- Stage 1 Periodic Flux Bootstrap Resync (ark-stage-1-csi-git) ---
@@ -343,20 +386,19 @@ ReconcileStage1Bootstrap ==
         THEN liveDefaultPools
         ELSE liveDefaultPools \cup {"local-path"}
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, gitDefaultPool, fenceState, createVerified,
-        deleteVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, gitDefaultPool, fenceState, createVerified,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
-\* --- Per-Object Non-Atomic Flux Apply & Full Retry for ./storage/infra (Finding #6) ---
+\* --- Per-Object Non-Atomic Flux Apply & Full Retry for ./storage/infra ---
 
-\* Flux kustomize-controller applies ONE StorageClass default-annotation change and may be
-\* interrupted mid-batch, transiently producing 0 or 2 live default StorageClasses while ~infraSynced!
 ApplySinglePoolInfra(p) ==
     /\ ~infraSynced
     /\ gitPoolState[p] \notin {"Creating", "Draining"}
@@ -370,23 +412,17 @@ ApplySinglePoolInfra(p) ==
             THEN liveDefaultPools \cup {p}
             ELSE liveDefaultPools \ {p}
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, gitDefaultPool, fenceState, createVerified,
-        deleteVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, gitDefaultPool, fenceState, createVerified,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
-\* Flux completes/retries applying remaining ./storage/infra objects (including ./storage/infra/tombstones).
-\* - Pools in "Creating" have not been committed to Git yet; their temporary VAP/Binding carries
-\*   prune: disabled so Flux leaves both livePoolExists[p]=FALSE and fenceState[p] untouched.
-\* - Pools in "Active" receive live StorageClass/<pool>, while any temporary create-reservation fence
-\*   (prune: disabled) stays active until ReleaseCreateFenceAfterLiveSC explicitly removes it.
-\* - Pools in "Draining" carry ssa: Ignore so Flux preserves their live StorageClass fence.
-\* - Pools in "Tombstoned" persist ValidatingAdmissionPolicy/ark-pvc-fence-<pool> permanently!
 ReconcileStorageInfra ==
     /\ livePoolExists' = [p \in Pools |->
         IF gitPoolState[p] = "Active" THEN TRUE
@@ -400,36 +436,39 @@ ReconcileStorageInfra ==
         ELSE liveBackendState[b]]
     /\ infraSynced' = (\A p \in Pools : gitPoolState[p] # "Draining")
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, crdInstalled, gitPoolState,
-        gitDefaultPool, fenceState, createVerified, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, crdInstalled,
+        gitPoolState, gitDefaultPool, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
 CompleteBackendActivation(b) ==
     /\ b # "local-path"
-    /\ (\A q \in Pools : ~(gitPoolState[q] = "Active" /\ FenceInstalled(q)))
+    /\ NoAdminLifecycleInProgress
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ gitBackendEnabled[b] = TRUE
     /\ liveBackendState[b] \in {"Activating", "Degraded"}
     /\ liveBackendState' = [liveBackendState EXCEPT ![b] = "Ready"]
     /\ crdInstalled' = [crdInstalled EXCEPT ![b] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, gitPoolState, livePoolExists,
-        gitDefaultPool, liveDefaultPools, fenceState, createVerified,
-        deleteVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, gitPoolState,
+        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
+        createVerified, deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
 BackendDegrade(b) ==
     /\ b # "local-path"
+    /\ quiescenceVerifiable
     /\ NoAdminLifecycleInProgress
     /\ NoActiveOrInFlightPVC
     /\ infraSynced
@@ -440,24 +479,21 @@ BackendDegrade(b) ==
     /\ (\A b2 \in Backends : liveBackendState[b2] # "Degraded")
     /\ liveBackendState' = [liveBackendState EXCEPT ![b] = "Degraded"]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, crdInstalled, gitPoolState,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, crdInstalled,
+        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
        >>
 
 \* --- Flux Day-2 Kustomization 2: ark-storage-clusters (./storage/clusters) ---
-\* CephCluster resolves devices strictly via ResolveClaimTarget(gitDiskSelector[id], ...)
-\* using /dev/disk/by-id/<wwn-or-unique-serial> ("HwById", NEVER /dev/disk/by-path or bare sdb!):
-\* if a claimed disk is replaced in the same slot by a same-size foreign disk before OSD prepare,
-\* ResolveClaimTarget("HwById", ...) returns {}, "id_foreign" is untouched, and the claim becomes "Degraded".
 ReconcileStorageClusters ==
-    /\ (\A q \in Pools : ~(gitPoolState[q] = "Active" /\ FenceInstalled(q)))
+    /\ NoAdminLifecycleInProgress
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ (\A b \in {"longhorn", "rook-ceph"} :
             (ClaimedDisksFor(IF b = "longhorn" THEN "Longhorn" ELSE "RookCeph") # {}) =>
                 crdInstalled[b] = TRUE)
@@ -494,32 +530,35 @@ ReconcileStorageClusters ==
             ELSE diskClaimPhase[id]]
     /\ clustersSynced' = TRUE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        gitDiskClaim, gitDiskSelector, infraSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, gitDiskClaim,
+        gitDiskSelector, infraSynced
        >>
 
-\* --- Pillar 2 (Stage 1): Backends, Pre-Fenced Pool Creation, Multi-APIServer Quiesced Drain + Tombstone ---
+\* --- Pillar 2 (Stage 1): Backends, Pre-Fenced Pool Creation, Verifiable Quiescence Drain + Tombstone ---
 
 EnableBackend(b) ==
     /\ b = "nfs"
     /\ NoAdminLifecycleInProgress
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ gitBackendEnabled[b] = FALSE
     /\ gitBackendEnabled' = [gitBackendEnabled EXCEPT ![b] = TRUE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, liveBackendState, crdInstalled, gitPoolState,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, liveBackendState, crdInstalled,
+        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, clustersSynced
        >>
 
 DisableBackend(b) ==
@@ -532,6 +571,7 @@ DisableBackend(b) ==
          /\ ~pvcBound[p]
          /\ ~pvcPending[p]
          /\ ~pvcAdmittedInFlight[p]
+         /\ pvcWriteState[p] = "Clean"
          /\ inFlightAllocPool # p
          /\ gitDefaultPool # p)
     /\ (b = "longhorn" => ClaimedDisksFor("Longhorn") = {})
@@ -539,21 +579,21 @@ DisableBackend(b) ==
     /\ gitBackendEnabled' = [gitBackendEnabled EXCEPT ![b] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, liveBackendState, crdInstalled, gitPoolState,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, liveBackendState, crdInstalled,
+        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, clustersSynced
        >>
 
-\* --- Multi-APIServer Admission Fence Propagation & Request-Timeout Quiescence Barrier (r3 #1 & #2) ---
+\* --- Multi-APIServer Fence Propagation, Separated Timer Expiry, & Observable Quiescence Verification ---
 
 \* Step 1 of Fence Activation: ValidatingAdmissionPolicy + Binding (ark-pvc-fence-<pool>,
 \* failurePolicy: Fail) is created in etcd and begins propagating across kube-apiserver replicas.
-\* While in "Partial", lagging kube-apiserver replicas have NOT yet compiled/enforced the policy!
 PropagateFencePartial(p) ==
     /\ gitPoolState[p] \in {"Creating", "Draining"}
     /\ fenceState[p] = "None"
@@ -561,54 +601,10 @@ PropagateFencePartial(p) ==
     /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
-       >>
-
-\* Step 2 of Fence Activation: ark-control-plane enumerates ALL control-plane kube-apiserver
-\* endpoints (EndpointSlice default/kubernetes cross-checked against Ready control-plane Nodes)
-\* and verifies EVERY kube-apiserver endpoint individually rejects the DryRun:["All"] PVC CREATE
-\* probe in ark-images with Forbidden citing ark-pvc-fence-<pool> ("AllEnforced").
-\* From this instant, NO new external PVC request can pass admission on ANY kube-apiserver,
-\* though pre-fence admitted in-flight requests may still be completing their etcd write!
-ConfirmAllApiServersEnforced(p) ==
-    /\ gitPoolState[p] \in {"Creating", "Draining"}
-    /\ fenceState[p] = "Partial"
-    /\ fenceState' = [fenceState EXCEPT ![p] = "AllEnforced"]
-    /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
-    /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
-    /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
-       >>
-
-\* Step 3 of Fence Activation (Quiescence Barrier): ark-control-plane verifies a bounded
-\* kube-apiserver --request-timeout across all kube-system kube-apiserver pods and waits
-\* max_request_timeout + clock_skew_margin AFTER AllEnforced, guaranteeing that every
-\* pre-fence admitted in-flight PVC write has strictly either persisted to etcd or failed/timed out
-\* (~pvcAdmittedInFlight[p]) before transitioning to "Quiesced".
-WaitFenceQuiescenceBarrier(p) ==
-    /\ gitPoolState[p] \in {"Creating", "Draining"}
-    /\ fenceState[p] = "AllEnforced"
-    /\ ~pvcAdmittedInFlight[p]
-    /\ fenceState' = [fenceState EXCEPT ![p] = "Quiesced"]
-    /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, pvcAdmittedInFlight, pvcWriteState,
         admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
         pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
         physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
@@ -616,12 +612,79 @@ WaitFenceQuiescenceBarrier(p) ==
         clustersSynced
        >>
 
-\* --- Pre-Fenced New Pool Creation with Split Check/Create (r3 Finding #1) ---
+\* Step 2 of Fence Activation: ark-control-plane enumerates ALL control-plane kube-apiserver
+\* endpoints and verifies EVERY endpoint individually rejects the DryRun:["All"] PVC CREATE
+\* probe in ark-images with 403 Forbidden citing ark-pvc-fence-<pool> ("AllEnforced").
+ConfirmAllApiServersEnforced(p) ==
+    /\ gitPoolState[p] \in {"Creating", "Draining"}
+    /\ fenceState[p] = "Partial"
+    /\ fenceState' = [fenceState EXCEPT ![p] = "AllEnforced"]
+    /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
+    /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
+       >>
 
-\* Create Step (a) BeginCreateNfsPool (and BeginCreateHciPool for Stage 2 auto-created pools):
-\* Rejects "Tombstoned" pool names (POOL_NAME_TOMBSTONED) and reserves brand-new ("Absent")
-\* pool name in "Creating" BEFORE querying orphan PVCs so temporary VAP/Binding fence is installed first.
+\* Step 3a (Separated Poll / Request-Timeout Timer Expiration — #21 r1 Finding #1):
+\* Wall-clock wait / poll timer expiration NEVER assumes ~pvcAdmittedInFlight[p]!
+\* The timer may expire while a pre-fence admitted PVC write is STILL executing inside
+\* kube-apiserver OR still pending indeterminate Raft commit inside etcd after an API timeout.
+ExpireFenceWaitTimer(p) ==
+    /\ gitPoolState[p] \in {"Creating", "Draining"}
+    /\ fenceState[p] = "AllEnforced"
+    /\ ~(ClaimedDisksFor("Longhorn") # {} /\ ClaimedDisksFor("RookCeph") # {})
+    /\ fenceState' = [fenceState EXCEPT ![p] = "WaitElapsed"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* Step 3b (Observable Per-APIServer Quiescence Verification — r1 Finding #1):
+\* ark-control-plane scrapes /metrics directly on EVERY kube-apiserver endpoint AFTER AllEnforced
+\* and transitions to "Quiesced" ONLY when:
+\*   (1) quiescenceVerifiable = TRUE (APF FlowSchema ark-pvc-create + /metrics + pod baseline valid),
+\*   (2) ~ApiServerPvcHandlerExecuting(p) (0 executing requests in priority_level ark-pvc-create & exempt),
+\*   (3) ~ApiServerPvcWriteIndeterminate(p) (0 request terminations / 5xx / 504 / 499 / etcd create errors).
+\* Notice VerifyFenceQuiesced NEVER reads etcd's internal pvcAdmittedInFlight[p] ghost state!
+VerifyFenceQuiesced(p) ==
+    /\ quiescenceVerifiable = TRUE
+    /\ gitPoolState[p] \in {"Creating", "Draining"}
+    /\ fenceState[p] \in {"AllEnforced", "WaitElapsed"}
+    /\ ~ApiServerPvcHandlerExecuting(p)
+    /\ ~ApiServerPvcWriteIndeterminate(p)
+    /\ fenceState' = [fenceState EXCEPT ![p] = "Quiesced"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* --- Pre-Fenced New Pool Creation with Split Check/Create & Verifiable Quiescence Scope ---
+
 BeginCreateNfsPool ==
+    /\ quiescenceVerifiable = TRUE
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ NoAdminLifecycleInProgress
     /\ gitPoolState["nfs-nas"] = "Absent"
     /\ fenceState["nfs-nas"] = "None"
@@ -629,18 +692,21 @@ BeginCreateNfsPool ==
     /\ gitPoolState' = [gitPoolState EXCEPT !["nfs-nas"] = "Creating"]
     /\ createVerified' = [createVerified EXCEPT !["nfs-nas"] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        deleteVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
 BeginCreateHciPool(p) ==
     /\ p \in CreateableHciPools
+    /\ quiescenceVerifiable = TRUE
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ NoAdminLifecycleInProgress
     /\ (\E s \in Slots, d \in PhysDisks : LiveVerifyFreeDisk(s, d))
     /\ gitPoolState[p] = "Absent"
@@ -649,20 +715,17 @@ BeginCreateHciPool(p) ==
     /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Creating"]
     /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        deleteVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
-\* Create Step (b) VerifyZeroOrphanPVCsForCreate (SEPARATE transition before Git create commit!):
-\* Strictly gated on fenceState[p] = "Quiesced" (all kube-apiserver endpoints enforcing the
-\* reservation fence AND all pre-fence admitted in-flight PVC writes drained). Executes non-cached
-\* quorum List(PVC, ResourceVersion: "") across all namespaces confirming 0 orphan Pending/Bound PVCs.
 VerifyZeroOrphanPVCsForCreate(p) ==
     /\ gitPoolState[p] = "Creating"
     /\ CreateFenceReadyForFinalCheck(p)
@@ -672,91 +735,55 @@ VerifyZeroOrphanPVCsForCreate(p) ==
     /\ ~pvcBound[p]
     /\ createVerified' = [createVerified EXCEPT ![p] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Create Step (c1) CommitCreateNfsPoolToGit (SEPARATE transition after VerifyZeroOrphanPVCsForCreate!):
-\* Commits storage/infra/pools/nfs-nas.yaml ("Active") while KEEPING the temporary admission fence
-\* active until Flux reconciles and creates live StorageClass/nfs-nas.
 CommitCreateNfsPoolToGit ==
     /\ gitPoolState["nfs-nas"] = "Creating"
     /\ createVerified["nfs-nas"] = TRUE
-    /\ FenceQuiesced("nfs-nas")
+    /\ CreateFenceReadyForFinalCheck("nfs-nas")
     /\ ~livePoolExists["nfs-nas"]
     /\ gitBackendEnabled' = [gitBackendEnabled EXCEPT !["nfs"] = TRUE]
     /\ gitPoolState' = [gitPoolState EXCEPT !["nfs-nas"] = "Active"]
     /\ createVerified' = [createVerified EXCEPT !["nfs-nas"] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, liveBackendState, crdInstalled, livePoolExists,
-        gitDefaultPool, liveDefaultPools, fenceState, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, liveBackendState, crdInstalled,
+        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
-\* Create Step (c2) AbortCreateNfsPool / AbortCreateHciPool:
-\* If any orphan Pending/Bound PVC exists OR multi-APIServer propagation / quiescence barrier
-\* cannot be confirmed, removes the temporary VAP/Binding and restores pool state to "Absent".
+\* Fail-Closed Abort on Create: fires when orphan PVCs exist, when fence propagation or drain poll
+\* window expires without verified quiescence (~FenceQuiesced), when write completion is indeterminate,
+\* or when cluster quiescence verification becomes unsupported/unavailable (~quiescenceVerifiable).
 AbortCreateNfsPool ==
     /\ gitPoolState["nfs-nas"] = "Creating"
-    /\ (pvcPending["nfs-nas"] = TRUE \/ pvcBound["nfs-nas"] = TRUE \/ ~FenceQuiesced("nfs-nas"))
+    /\ (pvcPending["nfs-nas"] = TRUE
+        \/ pvcBound["nfs-nas"] = TRUE
+        \/ ~FenceQuiesced("nfs-nas")
+        \/ ~quiescenceVerifiable
+        \/ ApiServerPvcWriteIndeterminate("nfs-nas"))
     /\ gitPoolState' = [gitPoolState EXCEPT !["nfs-nas"] = "Absent"]
     /\ fenceState' = [fenceState EXCEPT !["nfs-nas"] = "None"]
     /\ createVerified' = [createVerified EXCEPT !["nfs-nas"] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
-       >>
-
-AbortCreateHciPool(p) ==
-    /\ p \in CreateableHciPools
-    /\ gitPoolState[p] = "Creating"
-    /\ (pvcPending[p] = TRUE \/ pvcBound[p] = TRUE \/ ~FenceQuiesced(p))
-    /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Absent"]
-    /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
-    /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
-    /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
-       >>
-
-\* Create Step (d) ReleaseCreateFenceAfterLiveSC:
-\* Releases the temporary create-reservation ValidatingAdmissionPolicy + Binding ONLY AFTER
-\* Flux has reconciled and created live StorageClass/<pool>.
-ReleaseCreateFenceAfterLiveSC(p) ==
-    /\ gitPoolState[p] = "Active"
-    /\ livePoolExists[p] = TRUE
-    /\ FenceInstalled(p)
-    /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
-    /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
         admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
         pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
         physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
@@ -764,14 +791,52 @@ ReleaseCreateFenceAfterLiveSC(p) ==
         clustersSynced
        >>
 
-\* --- Multi-Stage Safe DeleteStoragePool (r1 #1, r2 #2, r3 #2 — Quiesced Multi-APIServer Fence + Tombstone) ---
+AbortCreateHciPool(p) ==
+    /\ p \in CreateableHciPools
+    /\ gitPoolState[p] = "Creating"
+    /\ (pvcPending[p] = TRUE
+        \/ pvcBound[p] = TRUE
+        \/ ~FenceQuiesced(p)
+        \/ ~quiescenceVerifiable
+        \/ ApiServerPvcWriteIndeterminate(p))
+    /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Absent"]
+    /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
+    /\ createVerified' = [createVerified EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
+       >>
 
-\* Drain Step (a) BeginDrainPool: marks pool Draining (ssa: Ignore), blocking new Ark allocations.
-\* Note: BeginDrainPool only observes persisted etcd PVCs (pvcBound/pvcPending) and in-flight Ark
-\* allocations; an external PVC already admitted in kube-apiserver memory (pvcAdmittedInFlight[p]=TRUE)
-\* is invisible to etcd List(PVC) until the quiescence barrier drains it!
+ReleaseCreateFenceAfterLiveSC(p) ==
+    /\ gitPoolState[p] = "Active"
+    /\ livePoolExists[p] = TRUE
+    /\ FenceInstalled(p)
+    /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* --- Multi-Stage Safe DeleteStoragePool with Verifiable Quiescence + Tombstone ---
+
 BeginDrainPool(p) ==
     /\ p # "local-path"
+    /\ quiescenceVerifiable = TRUE
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ NoAdminLifecycleInProgress
     /\ gitPoolState[p] = "Active"
     /\ fenceState[p] = "None"
@@ -787,18 +852,16 @@ BeginDrainPool(p) ==
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
-\* Drain Step (c) FenceLivePoolStorageClass: after admission fence is quiesced across all API servers
-\* and 0 in-flight Ark allocations remain, deletes live StorageClass/<pool> so persisted Pending PVCs cannot bind.
 FenceLivePoolStorageClass(p) ==
     /\ gitPoolState[p] = "Draining"
     /\ DrainFenceReadyForFinalCheck(p)
@@ -809,20 +872,16 @@ FenceLivePoolStorageClass(p) ==
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
-\* Drain Step (d) VerifyZeroPVCsBeforeCommit (SEPARATE transition before Git commit!):
-\* Strictly gated on fenceState[p] = "Quiesced" (ALL kube-apiserver endpoints enforcing the fence
-\* AND bounded request-timeout quiescence barrier elapsed so 0 pre-fence admitted writes remain in flight),
-\* plus live StorageClass fenced, verifying 0 Bound, 0 Pending, and 0 in-flight allocations via quorum List.
 VerifyZeroPVCsBeforeCommit(p) ==
     /\ gitPoolState[p] = "Draining"
     /\ DrainFenceReadyForFinalCheck(p)
@@ -833,62 +892,62 @@ VerifyZeroPVCsBeforeCommit(p) ==
     /\ ~pvcPending[p]
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Drain Step (e1) CommitDeletePoolToGit (SEPARATE transition after VerifyZeroPVCsBeforeCommit!):
-\* Deletes storage/infra/pools/<pool>.yaml AND writes storage/infra/tombstones/<pool>.yaml
-\* persisting ValidatingAdmissionPolicy/ark-pvc-fence-<pool> permanently ("Tombstoned").
 CommitDeletePoolToGit(p) ==
     /\ gitPoolState[p] = "Draining"
     /\ deleteVerified[p] = TRUE
-    /\ FenceInstalled(p)
+    /\ DrainFenceReadyForFinalCheck(p)
     /\ ~livePoolExists[p]
     /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Tombstoned"]
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
-        createVerified, pvcAdmittedInFlight, admittedWithoutActivePool,
-        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        fenceState, createVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
-\* Drain Step (e2) AbortDrainPool: if any Bound, Pending, or in-flight PVC exists during Draining,
-\* OR if multi-APIServer fence propagation / request-timeout quiescence verification fails,
-\* removes the temporary admission fence and restores the pool to Active so Flux restores StorageClass.
 AbortDrainPool(p) ==
     /\ gitPoolState[p] = "Draining"
-    /\ (pvcBound[p] = TRUE \/ pvcPending[p] = TRUE \/ inFlightAllocPool = p \/ ~FenceQuiesced(p))
+    /\ (pvcBound[p] = TRUE
+        \/ pvcPending[p] = TRUE
+        \/ inFlightAllocPool = p
+        \/ ~FenceQuiesced(p)
+        \/ ~quiescenceVerifiable
+        \/ ApiServerPvcWriteIndeterminate(p))
     /\ gitPoolState' = [gitPoolState EXCEPT ![p] = "Active"]
     /\ fenceState' = [fenceState EXCEPT ![p] = "None"]
     /\ deleteVerified' = [deleteVerified EXCEPT ![p] = FALSE]
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        livePoolExists, gitDefaultPool, liveDefaultPools, createVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, livePoolExists, gitDefaultPool, liveDefaultPools,
+        createVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
        >>
 
 SetDefaultStoragePool(p) ==
     /\ NoAdminLifecycleInProgress
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ gitPoolState[p] = "Active"
     /\ livePoolExists[p] = TRUE
     /\ gitDefaultPool # p
@@ -898,18 +957,17 @@ SetDefaultStoragePool(p) ==
     /\ gitDefaultPool' = p
     /\ infraSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, liveDefaultPools, fenceState,
-        createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, liveDefaultPools,
+        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
+        pvcWriteState, admittedWithoutActivePool, pvcPending,
+        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, clustersSynced
        >>
 
-\* Ark-managed allocation (CreateVolume / Golden DataVolume / VM boot disk):
-\* Blocked when pool is Creating/Draining/Tombstoned or fenced; ALWAYS pins explicit storageClassName = p!
 StartArkAllocation(p) ==
     /\ NoActiveOrInFlightPVC
     /\ (p = "local-path" => \A b \in Backends \ {"local-path"} : ~gitBackendEnabled[b])
@@ -923,13 +981,14 @@ StartArkAllocation(p) ==
     /\ inFlightAllocPool' = p
     /\ arkAllocClass' = p
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, liveSlotDisk,
+        cachedSlotDisk, physDiskState, gitDiskClaim, gitDiskSelector,
+        diskClaimPhase, cephClusterApplied, cephClusterDevices,
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
@@ -941,19 +1000,20 @@ CompleteArkAllocation(p) ==
     /\ liveBackendState[PoolBackend(p)] = "Ready"
     /\ (p = "longhorn-rwx" => ReadyLonghornDisks # {})
     /\ (p = "ceph-rbd" => cephClusterApplied = TRUE)
-    /\ (\A q \in Pools : ~pvcBound[q] /\ ~pvcPending[q] /\ ~pvcAdmittedInFlight[q])
+    /\ (\A q \in Pools : ~pvcBound[q] /\ ~pvcPending[q] /\ ~pvcAdmittedInFlight[q] /\ pvcWriteState[q] = "Clean")
     /\ inFlightAllocPool' = "None"
     /\ arkAllocClass' = "None"
     /\ pvcBound' = [pvcBound EXCEPT ![p] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
 CancelArkAllocation(p) ==
@@ -961,78 +1021,126 @@ CancelArkAllocation(p) ==
     /\ inFlightAllocPool' = "None"
     /\ arkAllocClass' = "None"
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, liveSlotDisk,
+        cachedSlotDisk, physDiskState, gitDiskClaim, gitDiskSelector,
+        diskClaimPhase, cephClusterApplied, cephClusterDevices,
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* --- Separation of External PVC Admission Approval vs etcd Persistence (r3 Finding #2) ---
+\* --- Separation of External PVC Admission, API Timeout (Indeterminate etcd Write), & Persistence ---
 
-\* Stage 1 of External PVC Create: kube-apiserver admission decision.
-\* Succeeds whenever NOT ALL kube-apiserver replicas enforce the ValidatingAdmissionPolicy fence yet
-\* (fenceState[p] \in {"None", "Partial"}), regardless of whether StorageClass/p exists!
+\* Stage 1 of External PVC Create: kube-apiserver admission decision ("Executing" inside APF).
 AdmitExternalPVC(p) ==
     /\ ExternalPvcRaceTarget(p)
     /\ ~FenceEnforcedEverywhere(p)
     /\ NoActiveOrInFlightPVC
     /\ (\A q \in Pools : PoolLifecycleBusy(q) => q = p)
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = TRUE]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Executing"]
     /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT
         ![p] = (gitPoolState[p] \in {"Absent", "Creating", "Tombstoned"})]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Stage 2a of External PVC Create: already-admitted in-flight PVC finishes writing to etcd,
-\* becoming visible to List(PVC) as Pending EVEN AFTER fenceState[p] reaches "AllEnforced"!
+\* Stage 2a of External PVC Create: admitted PVC commits in etcd (either before API timeout from
+\* "Executing", OR AFTER kube-apiserver --request-timeout from "TimedOutIndeterminate" per etcd v3.5
+\* Operation Completed semantics!).
 PersistAdmittedPVC(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
+    /\ pvcWriteState[p] \in {"Executing", "TimedOutIndeterminate"}
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
     /\ pvcPending' = [pvcPending EXCEPT ![p] = TRUE]
     /\ pvcCreatedWithoutActivePool' = [pvcCreatedWithoutActivePool EXCEPT
         ![p] = admittedWithoutActivePool[p]]
     /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcBound, inFlightAllocPool,
-        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified, pvcBound,
+        inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
+        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
+        clustersSynced
        >>
 
-\* Stage 2b of External PVC Create: already-admitted in-flight PVC times out or fails etcd write
-\* within kube-apiserver --request-timeout without persisting any object.
+\* Stage 2b of External PVC Create: definite pre-storage 4xx rejection BEFORE sending indeterminate
+\* etcd write (executing drops to 0, 0 indeterminate errors recorded, 0 etcd object persisted).
 FailAdmittedPVC(p) ==
     /\ pvcAdmittedInFlight[p] = TRUE
+    /\ pvcWriteState[p] = "Executing"
     /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
     /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcPending,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+\* Stage 2c of External PVC Create (r1 Finding #1 — API Timeout / Storage Error Indeterminacy):
+\* kube-apiserver --request-timeout (504), 5xx, or client cancel exits the kube-apiserver handler
+\* (~ApiServerPvcHandlerExecuting(p)), latching ApiServerPvcWriteIndeterminate(p) = TRUE on /metrics
+\* WHILE the etcd Raft proposal remains in-flight (pvcAdmittedInFlight[p] = TRUE) and may STILL
+\* commit later via PersistAdmittedPVC(p)!
+TimeoutAdmittedPVCIndeterminate(p) ==
+    /\ pvcAdmittedInFlight[p] = TRUE
+    /\ pvcWriteState[p] = "Executing"
+    /\ ~(ClaimedDisksFor("Longhorn") # {} /\ ClaimedDisksFor("RookCeph") # {})
+    /\ (PoolLifecycleBusy(p)
+        \/ (p = "nfs-nas" /\ (\A id \in PhysDisks : gitDiskClaim[id] = "None")))
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "TimedOutIndeterminate"]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
         pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
         liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
         gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
-\* Dynamic provisioning / binding of an already-persisted Pending PVC once live StorageClass
-\* and CSI backend are Ready:
+\* Stage 2d: After an active create/drain operation has aborted Fail-Closed (~PoolLifecycleBusy(p)),
+\* an uncommitted timed-out proposal dropped by etcd is resolved and clean baseline is restored.
+ResolveDroppedIndeterminatePVC(p) ==
+    /\ pvcAdmittedInFlight[p] = TRUE
+    /\ pvcWriteState[p] = "TimedOutIndeterminate"
+    /\ ~PoolLifecycleBusy(p)
+    /\ pvcAdmittedInFlight' = [pvcAdmittedInFlight EXCEPT ![p] = FALSE]
+    /\ pvcWriteState' = [pvcWriteState EXCEPT ![p] = "Clean"]
+    /\ admittedWithoutActivePool' = [admittedWithoutActivePool EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
+       >>
+
 BindExternalPendingPVC(p) ==
     /\ pvcPending[p] = TRUE
     /\ ~pvcBound[p]
@@ -1043,35 +1151,33 @@ BindExternalPendingPVC(p) ==
     /\ pvcPending' = [pvcPending EXCEPT ![p] = FALSE]
     /\ pvcBound' = [pvcBound EXCEPT ![p] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcCreatedWithoutActivePool,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcCreatedWithoutActivePool, inFlightAllocPool, arkAllocClass,
+        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
+        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        cephReplicaSize, infraSynced, clustersSynced
+       >>
+
+CleanupExternalPendingPVC(p) ==
+    /\ pvcPending[p] = TRUE
+    /\ pvcPending' = [pvcPending EXCEPT ![p] = FALSE]
+    /\ pvcCreatedWithoutActivePool' = [pvcCreatedWithoutActivePool EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool, pvcBound,
         inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
         physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
         cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
         clustersSynced
        >>
 
-\* Cleanup / deletion of an unmounted external Pending PVC:
-CleanupExternalPendingPVC(p) ==
-    /\ pvcPending[p] = TRUE
-    /\ pvcPending' = [pvcPending EXCEPT ![p] = FALSE]
-    /\ pvcCreatedWithoutActivePool' = [pvcCreatedWithoutActivePool EXCEPT ![p] = FALSE]
-    /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced, clustersSynced
-       >>
-
-\* Out-of-band immediate PVC create + bind when live StorageClass and backend are Ready
-\* and NOT all API servers enforce the admission fence yet:
 BindTenantPVC(p) ==
     /\ ~FenceEnforcedEverywhere(p)
     /\ (p = "local-path" => \A b \in Backends \ {"local-path"} : ~gitBackendEnabled[b])
@@ -1083,15 +1189,15 @@ BindTenantPVC(p) ==
     /\ NoActiveOrInFlightPVC
     /\ pvcBound' = [pvcBound EXCEPT ![p] = TRUE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        inFlightAllocPool, arkAllocClass, liveSlotDisk, cachedSlotDisk,
-        physDiskState, gitDiskClaim, gitDiskSelector, diskClaimPhase,
-        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced,
-        clustersSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, cachedSlotDisk, physDiskState,
+        gitDiskClaim, gitDiskSelector, diskClaimPhase, cephClusterApplied,
+        cephClusterDevices, cephReplicaSize, infraSynced, clustersSynced
        >>
 
 DeleteTenantPVC(p) ==
@@ -1099,13 +1205,14 @@ DeleteTenantPVC(p) ==
     /\ pvcBound' = [pvcBound EXCEPT ![p] = FALSE]
     /\ pvcCreatedWithoutActivePool' = [pvcCreatedWithoutActivePool EXCEPT ![p] = FALSE]
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cachedSlotDisk, physDiskState, gitDiskClaim,
-        gitDiskSelector, diskClaimPhase, cephClusterApplied, cephClusterDevices,
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, inFlightAllocPool, arkAllocClass, liveSlotDisk,
+        cachedSlotDisk, physDiskState, gitDiskClaim, gitDiskSelector,
+        diskClaimPhase, cephClusterApplied, cephClusterDevices,
         cephReplicaSize, infraSynced, clustersSynced
        >>
 
@@ -1117,7 +1224,7 @@ ProvisionDiskForLonghorn(slot, id) ==
     /\ \/ (NoAdminLifecycleInProgress /\ gitPoolState["longhorn-rwx"] = "Active" /\ ~FenceInstalled("longhorn-rwx"))
        \/ (gitPoolState["longhorn-rwx"] = "Creating"
            /\ createVerified["longhorn-rwx"] = TRUE
-           /\ FenceQuiesced("longhorn-rwx")
+           /\ CreateFenceReadyForFinalCheck("longhorn-rwx")
            /\ ~livePoolExists["longhorn-rwx"])
     /\ cachedSlotDisk' = liveSlotDisk
     /\ gitDiskClaim' = [gitDiskClaim EXCEPT ![id] = "Longhorn"]
@@ -1133,21 +1240,18 @@ ProvisionDiskForLonghorn(slot, id) ==
     /\ infraSynced' = FALSE
     /\ clustersSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, liveBackendState, crdInstalled, livePoolExists,
-        gitDefaultPool, liveDefaultPools, fenceState, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, cephClusterApplied, cephClusterDevices, cephReplicaSize
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, liveBackendState, crdInstalled,
+        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize
        >>
 
-\* Guided Talos mount execution & live ProbeNodeDisks verification:
-\* Evaluates the emitted Talos UserVolumeConfig diskSelector via ResolveClaimTarget(gitDiskSelector[id], ...):
-\* - With "HwById" (disk.wwid / disk.serial + disk.size, NEVER disk.bus_path or disk.dev_path),
-\*   a post-claim same-slot, same-size swap ("id_d1" -> "id_foreign") resolves to {}, leaving
-\*   "id_foreign" completely unformatted and transitioning the claim safely to "Degraded".
 CompleteGuidedTalosMount(slot, id) ==
-    /\ (\A q \in Pools : ~(gitPoolState[q] = "Active" /\ FenceInstalled(q)))
+    /\ NoAdminLifecycleInProgress
+    /\ NoIndeterminatePvcWriteAnywhere
     /\ gitDiskClaim[id] = "Longhorn"
     /\ diskClaimPhase[id] = "AwaitingTalosMount"
     /\ slot = ClaimRecordedSlot(id)
@@ -1162,14 +1266,14 @@ CompleteGuidedTalosMount(slot, id) ==
             IF id \in mountable /\ HasUniqueHwId(id) THEN "Provisioning" ELSE "Degraded"]
        /\ clustersSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, gitBackendEnabled, liveBackendState, crdInstalled,
-        gitPoolState, livePoolExists, gitDefaultPool, liveDefaultPools,
-        fenceState, createVerified, deleteVerified, pvcAdmittedInFlight,
-        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
-        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, gitDiskClaim,
-        gitDiskSelector, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize, infraSynced
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, gitBackendEnabled, liveBackendState,
+        crdInstalled, gitPoolState, livePoolExists, gitDefaultPool,
+        liveDefaultPools, fenceState, createVerified, deleteVerified,
+        pvcAdmittedInFlight, pvcWriteState, admittedWithoutActivePool,
+        pvcPending, pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool,
+        arkAllocClass, liveSlotDisk, gitDiskClaim, gitDiskSelector,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize, infraSynced
        >>
 
 ProvisionDiskForRookCeph(slot, id) ==
@@ -1178,7 +1282,7 @@ ProvisionDiskForRookCeph(slot, id) ==
     /\ \/ (NoAdminLifecycleInProgress /\ gitPoolState["ceph-rbd"] = "Active" /\ ~FenceInstalled("ceph-rbd"))
        \/ (gitPoolState["ceph-rbd"] = "Creating"
            /\ createVerified["ceph-rbd"] = TRUE
-           /\ FenceQuiesced("ceph-rbd")
+           /\ CreateFenceReadyForFinalCheck("ceph-rbd")
            /\ ~livePoolExists["ceph-rbd"])
     /\ cachedSlotDisk' = liveSlotDisk
     /\ gitDiskClaim' = [gitDiskClaim EXCEPT ![id] = "RookCeph"]
@@ -1190,18 +1294,19 @@ ProvisionDiskForRookCeph(slot, id) ==
     /\ infraSynced' = FALSE
     /\ clustersSynced' = FALSE
     /\ UNCHANGED <<
-        singleNodeCluster, talosApiConfigured, probeOnline, cachedReportAuthor,
-        sysPvcBound, liveBackendState, crdInstalled, livePoolExists,
-        gitDefaultPool, liveDefaultPools, fenceState, deleteVerified,
-        pvcAdmittedInFlight, admittedWithoutActivePool, pvcPending,
-        pvcCreatedWithoutActivePool, pvcBound, inFlightAllocPool, arkAllocClass,
-        liveSlotDisk, physDiskState, cephClusterApplied, cephClusterDevices,
-        cephReplicaSize
+        singleNodeCluster, talosApiConfigured, quiescenceVerifiable, probeOnline,
+        cachedReportAuthor, sysPvcBound, liveBackendState, crdInstalled,
+        livePoolExists, gitDefaultPool, liveDefaultPools, fenceState,
+        deleteVerified, pvcAdmittedInFlight, pvcWriteState,
+        admittedWithoutActivePool, pvcPending, pvcCreatedWithoutActivePool,
+        pvcBound, inFlightAllocPool, arkAllocClass, liveSlotDisk, physDiskState,
+        cephClusterApplied, cephClusterDevices, cephReplicaSize
        >>
 
 Next ==
     \/ \E pn \in Nodes, tn \in Nodes : ReportNodeDisks(pn, tn)
     \/ \E on \in BOOLEAN : SetProbeOnline(on)
+    \/ \E v \in BOOLEAN : SetQuiescenceVerifiable(v)
     \/ \E id \in SwappableSdbDisks : SwapOrReplaceDisk(id)
     \/ ReconcileStage1Bootstrap
     \/ \E p \in Pools : ApplySinglePoolInfra(p)
@@ -1213,7 +1318,8 @@ Next ==
     \/ \E b \in Backends : DisableBackend(b)
     \/ \E p \in Pools : PropagateFencePartial(p)
     \/ \E p \in Pools : ConfirmAllApiServersEnforced(p)
-    \/ \E p \in Pools : WaitFenceQuiescenceBarrier(p)
+    \/ \E p \in Pools : ExpireFenceWaitTimer(p)
+    \/ \E p \in Pools : VerifyFenceQuiesced(p)
     \/ BeginCreateNfsPool
     \/ \E p \in CreateableHciPools : BeginCreateHciPool(p)
     \/ \E p \in Pools : VerifyZeroOrphanPVCsForCreate(p)
@@ -1233,6 +1339,8 @@ Next ==
     \/ \E p \in Pools : AdmitExternalPVC(p)
     \/ \E p \in Pools : PersistAdmittedPVC(p)
     \/ \E p \in Pools : FailAdmittedPVC(p)
+    \/ \E p \in Pools : TimeoutAdmittedPVCIndeterminate(p)
+    \/ \E p \in Pools : ResolveDroppedIndeterminatePVC(p)
     \/ \E p \in Pools : BindExternalPendingPVC(p)
     \/ \E p \in Pools : CleanupExternalPendingPVC(p)
     \/ \E p \in Pools : BindTenantPVC(p)
@@ -1248,6 +1356,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ singleNodeCluster \in BOOLEAN
     /\ talosApiConfigured \in BOOLEAN
+    /\ quiescenceVerifiable \in BOOLEAN
     /\ probeOnline \in BOOLEAN
     /\ cachedReportAuthor \in [Nodes -> Nodes]
     /\ sysPvcBound \in BOOLEAN
@@ -1262,6 +1371,8 @@ TypeOK ==
     /\ createVerified \in [Pools -> BOOLEAN]
     /\ deleteVerified \in [Pools -> BOOLEAN]
     /\ pvcAdmittedInFlight \in [Pools -> BOOLEAN]
+    /\ pvcWriteState \in [Pools -> PvcWriteStates]
+    /\ (\A p \in Pools : pvcAdmittedInFlight[p] = (pvcWriteState[p] # "Clean"))
     /\ admittedWithoutActivePool \in [Pools -> BOOLEAN]
     /\ pvcPending \in [Pools -> BOOLEAN]
     /\ pvcCreatedWithoutActivePool \in [Pools -> BOOLEAN]
@@ -1280,12 +1391,9 @@ TypeOK ==
     /\ infraSynced \in BOOLEAN
     /\ clustersSynced \in BOOLEAN
 
-\* r1 Finding #2a: Probe pod on node A can never overwrite node B's disk inventory report.
 PerNodeProbeIsolation ==
     \A n \in Nodes : cachedReportAuthor[n] = n
 
-\* r1 Finding #2b & r2 Finding #1: Swapped-in same-slot same-size foreign disks ("id_foreign")
-\* and disks lacking unique hardware WWN/serial ("id_nostable", even with bus_path!) are NEVER claimed or wiped.
 ForeignOrSwappedDiskNeverWiped ==
     /\ physDiskState["id_foreign"] = "ForeignData"
     /\ gitDiskClaim["id_foreign"] = "None"
@@ -1296,8 +1404,6 @@ ForeignOrSwappedDiskNeverWiped ==
     /\ diskClaimPhase["id_nostable"] = "Unclaimed"
     /\ "id_nostable" \notin cephClusterDevices
 
-\* r2 Finding #1: bus_path / /dev/disk/by-path is strictly display-only; every disk claim and
-\* runtime device target strictly uses "HwById" on a disk with HasUniqueHwId(id).
 NoSlotPathSelectorClaim ==
     \A id \in PhysDisks :
         /\ gitDiskSelector[id] # "SlotByPath"
@@ -1305,7 +1411,6 @@ NoSlotPathSelectorClaim ==
         /\ (gitDiskClaim[id] = "None" => gitDiskSelector[id] = "None")
         /\ (id \in cephClusterDevices => (gitDiskSelector[id] = "HwById" /\ HasUniqueHwId(id)))
 
-\* Hardware Safety 1: OS disk (STATE/EPHEMERAL/boot) is NEVER selectable, mounted, formatted, or claimed.
 OSDiskNeverClaimedOrMutated ==
     /\ liveSlotDisk["sda_os"] = "id_os"
     /\ LiveDiskClassification("id_os") = "OS_PROTECTED"
@@ -1315,7 +1420,6 @@ OSDiskNeverClaimedOrMutated ==
     /\ physDiskState["id_os"] = "OS"
     /\ "id_os" \notin cephClusterDevices
 
-\* Hardware Safety 2: Mutual exclusion & unique hardware-ID requirement across Longhorn and Rook-Ceph claims.
 DiskMutualExclusion ==
     \A id \in PhysDisks :
         /\ (gitDiskClaim[id] = "Longhorn" =>
@@ -1327,7 +1431,6 @@ DiskMutualExclusion ==
         /\ (physDiskState[id] = "FormattedMounted" =>
                 (gitDiskClaim[id] = "Longhorn" /\ ~IsOSDiskId(id) /\ HasUniqueHwId(id)))
 
-\* Core Preservation: ark-state-git & ark-tls-ca PVCs and local-path backend/pool are never disrupted.
 SystemPVCsAlwaysPreserved ==
     /\ sysPvcBound = TRUE
     /\ gitBackendEnabled["local-path"] = TRUE
@@ -1336,50 +1439,49 @@ SystemPVCsAlwaysPreserved ==
     /\ livePoolExists["local-path"] = TRUE
     /\ fenceState["local-path"] = "None"
 
-\* Finding #6a: Git state ALWAYS holds a single active default pool.
 GitExactlyOneDefaultPool ==
     /\ gitDefaultPool \in Pools
     /\ gitPoolState[gitDefaultPool] = "Active"
 
-\* Finding #6b: Live default StorageClasses may transiently be 0 or 2 during per-object Flux apply,
-\* and MUST converge to {gitDefaultPool} whenever infraSynced = TRUE.
 LiveDefaultConvergedWhenSynced ==
     /\ (\A p \in liveDefaultPools : livePoolExists[p] = TRUE)
     /\ (infraSynced => (liveDefaultPools = {gitDefaultPool} /\ livePoolExists[gitDefaultPool] = TRUE))
 
-\* Finding #6c: Every Ark-managed PVC/DataVolume pins an explicit non-empty storageClassName.
 NewArkPVCsAlwaysExplicitClass ==
     /\ arkAllocClass # "EmptyDefault"
     /\ (inFlightAllocPool # "None" => (arkAllocClass = inFlightAllocPool /\ inFlightAllocPool \in Pools))
     /\ (inFlightAllocPool = "None" => arkAllocClass = "None")
 
-\* Flux Ownership Isolation: once ark-storage-infra syncs, periodic Stage 1 resyncs NEVER revert Day-2 state.
 Stage1NeverRevertsDay2 ==
     infraSynced =>
         /\ liveDefaultPools = {gitDefaultPool}
         /\ \A p \in Pools : livePoolExists[p] = (gitPoolState[p] = "Active")
-        /\ \A p \in Pools : (gitPoolState[p] = "Tombstoned" => FenceInstalled(p))
+        /\ \A p \in Pools : (gitPoolState[p] = "Tombstoned" => FenceQuiesced(p))
         /\ \A b \in Backends : (~gitBackendEnabled[b] => liveBackendState[b] = "Standby")
 
-\* r2 Finding #2: Final 0-PVC verification before Git pool deletion is only valid while Draining
-\* with BOTH the ValidatingAdmissionPolicy fence installed AND live StorageClass fenced.
+\* r2 Finding #2 & #21 r1 Finding #2 (Strengthened):
+\* Final 0-PVC delete verification requires Draining, full FenceQuiesced (NOT Partial/AllEnforced/WaitElapsed),
+\* ZERO unfinished external PVC admissions (~pvcAdmittedInFlight[p]), live StorageClass fenced, and 0 Ark allocs.
 PoolDeleteVerifiedRequiresFence ==
     \A p \in Pools :
         deleteVerified[p] =>
             /\ gitPoolState[p] = "Draining"
-            /\ FenceInstalled(p)
+            /\ FenceQuiesced(p)
+            /\ ~pvcAdmittedInFlight[p]
             /\ livePoolExists[p] = FALSE
             /\ inFlightAllocPool # p
 
-\* r2 Finding #2 & r3 Findings #1 & #2:
-\* (1) A Tombstoned pool permanently keeps its admission fence active, never exists as a live
-\*     StorageClass, and NEVER has any Pending, Bound, or in-flight PVC.
+\* r2 Finding #2, r3 Findings #1 & #2, & #21 r1 Findings #1 & #2 (Strengthened):
+\* (1) A Tombstoned pool permanently keeps its quiesced admission fence active (FenceQuiesced, NOT Partial),
+\*     never exists as a live StorageClass, and NEVER has any in-flight (~pvcAdmittedInFlight), Pending,
+\*     Bound, or Ark-allocating PVC.
 \* (2) Any external PVC admitted or persisted while a pool name had no active pool ("Absent",
 \*     "Creating", or "Tombstoned" under mutation) can NEVER be adopted or bound by an Active pool.
 NoPendingOrBoundPVCOnTombstonedPool ==
     \A p \in Pools :
         /\ ((gitPoolState[p] = "Tombstoned") =>
-                /\ FenceInstalled(p)
+                /\ FenceQuiesced(p)
+                /\ ~pvcAdmittedInFlight[p]
                 /\ livePoolExists[p] = FALSE
                 /\ pvcPending[p] = FALSE
                 /\ pvcBound[p] = FALSE
@@ -1388,8 +1490,6 @@ NoPendingOrBoundPVCOnTombstonedPool ==
                 /\ gitPoolState[p] \in {"Absent", "Creating"}
                 /\ pvcBound[p] = FALSE)
 
-\* r1 Finding #1 & r2 Finding #2: No pool with Bound PVCs, Pending PVCs, or in-flight allocations
-\* is ever deleted (Tombstoned), and its CSI backend is never disabled while the pool exists.
 ActivePVCsBlockDeleteAndSuspend ==
     \A p \in Pools :
         /\ ((pvcBound[p] \/ inFlightAllocPool = p) =>
@@ -1399,13 +1499,11 @@ ActivePVCsBlockDeleteAndSuspend ==
                 /\ gitPoolState[p] # "Tombstoned"
                 /\ (GitPoolPresent(p) => gitBackendEnabled[PoolBackend(p)] = TRUE))
 
-\* Flux CRD Split Safety: CephCluster is never applied before rook-ceph HelmRelease installs ceph.rook.io CRDs.
 CephClusterNeverAppliesBeforeCRD ==
     cephClusterApplied =>
         /\ crdInstalled["rook-ceph"] = TRUE
         /\ cephClusterDevices # {}
 
-\* Single-Node Lab vs Multi-Node HA Replication Safety.
 CephTopologyProfileSafety ==
     cephClusterApplied =>
         /\ (singleNodeCluster => cephReplicaSize = 1)
