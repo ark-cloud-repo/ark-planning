@@ -617,8 +617,8 @@ sequenceDiagram
      - 연결 시마다 `LookupIPAddr`로 얻은 **모든 IPv4/IPv6 주소**를 아래 3계층 SSRF 정책으로 검사하고, 통과한 **검증된 IP 리터럴(`net.JoinHostPort(verifiedIP.String(), port)`)로 TCP 소켓을 직접 연결**한다(TLS SNI `ServerName`은 검증된 원본 호스트명으로 고정). 사전 검증과 실제 소켓 연결 사이에 두 번째 DNS 조회가 존재하지 않으므로 DNS 리바인딩 공격이 원천 차단된다.
   2. **커스텀 `CheckRedirect` (리다이렉트 SSRF 차단)**:
      - 최대 **5홉**까지만 허용하며(`> 5`홉 시 `SSRF_TOO_MANY_REDIRECTS`), **매 리다이렉트 홉마다** 스킴(`https://` 기본, `http://`는 `--image-import-allow-http=true`일 때만 허용하며 비허용 `https -> http` 다운그레이드 차단), 금지 호스트 접미사(`*.cluster.local`, `*.svc`, `localhost`), 허용 포트을 재검증하고 교차 오리진 민감 헤더를 제거한 뒤 다시 고정 IP `DialContext`를 통과시킨다. 차단 대상이 한 홉이라도 감지되면 소켓 연결 전에 즉시 중단하고 부분 `DataVolume`/`PVC`를 회수한다.
-  3. **심층 방어 `NetworkPolicy` (`cdi` 네임스페이스)**:
-     - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`에 `cdi` 네임스페이스 `cdi-importer` 파드의 메타데이터(`169.254.0.0/16`) 및 임의 외부 이그레스를 차단하는 `NetworkPolicy`를 함께 배포해 CDI 직접 우회 경로를 네트워크 계층에서도 봉쇄한다.
+  3. **심층 방어 `NetworkPolicy` (`ark-images`, `cdi` 및 모든 관리 테넌트 네임스페이스)**:
+     - CDI `cdi-importer` 파드는 대상 PVC와 동일한 네임스페이스에 생성되므로, `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`에 **`ark-images` 네임스페이스**와 `cdi` 네임스페이스 양쪽 모두 `NetworkPolicy/ark-cdi-importer-deny-egress`(`spec.podSelector.matchLabels: {"cdi.kubevirt.io": "importer"}`, `policyTypes: [Egress]`, `egress: []`)를 배포하고, `ark-control-plane`이 관리 테넌트 네임스페이스(`tenants/<tenant>/`)를 생성·갱신할 때마다 동일한 `cdi-importer-deny-egress.yaml`을 자동 방출해 CDI 직접 우회 경로를 네트워크 계층에서도 봉쇄한다.
 
 | 등급 | 대상 IP / 도메인 / 포트 범위 | 정책 (`v0.4.0` 모든 홉·모든 해석 IP 공통 적용) |
 | :--- | :--- | :--- |
@@ -681,7 +681,7 @@ sequenceDiagram
 | 주체 (`ServiceAccount`) | 스코프 / 바인딩 | API Group & Resources | Verbs (`resourceNames` / 조건 제한) | 용도 |
 | :--- | :--- | :--- | :--- | :--- |
 | `SA/kubevirt/virt-controller`<br>`SA/flux-system/kustomize-controller`<br>`SA/ark-system/ark-control-plane` | `RoleBinding/ark-images/allow-tenant-clones` | `cdi.kubevirt.io`: `datavolumes/source` | `create` *(오직 위 3개 SA만 허용; 테넌트 SA 전면 차단)* | 승인된 카탈로그 이미지 교차 네임스페이스 클론 |
-| `SA/ark-system/ark-control-plane` | Tenant NS `Role` (테넌트 생성 시 프로비저닝) | `""`: `secrets` | `create, delete, get, list` *(불변 `immutable: true` `<vm>-cloudinit-<ver>` 생성 및 무참조 버전 GC 전용; `update`/`patch` 불필요)* | 버전별 불변 `cloudInitNoCloud` Secret 생성·회수 |
+| `SA/ark-system/ark-control-plane` | `ClusterRole/ark-cloudinit-secret-manager` (`ClusterRoleBinding` 금지) + 테넌트별 `RoleBinding/<tenant>/ark-cloudinit-secret-manager` (`tenants/<tenant>/cloudinit-rbac.yaml`, `default`는 `ark-images.yaml`·`rbac.yaml` 정적 바인딩) | `""`: `secrets` | `create, delete, get, list` *(불변 `immutable: true` `<vm>-cloudinit-<ver>` 생성 및 무참조 버전 GC 전용; `ClusterRole/ark-control-plane` 전역 `secrets` 권한 금지, `update`/`patch` 불필요)* | 버전별 불변 `cloudInitNoCloud` Secret 생성·회수 |
 | `SA/ark-system/ark-control-plane` | `Role/ark-images/ark-images-manager` | `cdi.kubevirt.io`: `datavolumes`, `datasources`<br>`upload.cdi.kubevirt.io`: `uploadtokenrequests`<br>`""`: `persistentvolumeclaims`, `configmaps` | `get, list, watch, create, update, patch, delete` (`uploadtokenrequests`는 `create`) | 골든 이미지 청크 업로드·고정 IP URL 인제스트·OCI 카탈로그 관리 |
 | `SA/ark-system/ark-control-plane` | `Role/cdi/ark-cdi-ca-reader` | `""`: `configmaps`, `secrets` | `get` on `resourceNames: ["cdi-uploadproxy-signer-bundle"]` | `cdi-uploadproxy` 내부 TLS CA 검증 |
 
@@ -725,8 +725,8 @@ node ../../scripts/tla/checks/image_lifecycle.mjs
    - `docs/phase6-glance-image-repo.md`, `specs/tla/ImageLifecycle.{tla,cfg}`, `specs/tla/traces/image_01..04.ndjson`, `scripts/tla/checks/image_lifecycle.mjs`, `specs/tla/manifest.json` (`15` suites / `81` traces) 반영 및 CI `everystate@0.4.6` 통과.
 2. **`ark-proto` (`v0.4.0` 동결 계약 — `main` 머지 완료 `713f48c`)**:
    - `common.proto`, `workload.proto`(`CloudInitInput`/`CloudInitReference`), `image.proto`(청크 업로드·완료·취소 RPC) 동결 스텁 사용.
-3. **`ark-os-image` (`ark-images.yaml` + `cdi` 이그레스 차단 `NetworkPolicy`)**:
-   - Stage 2 `ark-images.yaml`: `Namespace/ark-images` + 승인된 3개 SA 전용 `RoleBinding/allow-tenant-clones` + `cdi-importer` 메타데이터/임의 외부 이그레스 차단 `NetworkPolicy`, `pkg/dagverify` 정적 검증 추가.
+3. **`ark-os-image` (`ark-images.yaml` + `ark-images`/`cdi` 이그레스 차단 `NetworkPolicy` + `ClusterRole/ark-cloudinit-secret-manager`)**:
+   - Stage 2 `ark-images.yaml`: `Namespace/ark-images` + 승인된 3개 SA 전용 `RoleBinding/allow-tenant-clones` + `ark-images`/`cdi` 양쪽 `cdi-importer` 이그레스 차단 `NetworkPolicy` + `ClusterRole/ark-cloudinit-secret-manager`(`default` 네임스페이스 `RoleBinding` 전용), `pkg/dagverify` 정적 검증 추가.
 4. **`ark-control-plane` (`Validator` 수정 + 청크 `ImageService` + 고정 IP URL 임포터 + 불변 버전 `cloud-init`)**:
    - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant`(상위 VPC 연쇄 검사 포함) + `CreateSubnet` 통합 + `Informer` `Subnet` `Ready=True` 동기화 판독 + 모든 Ark 생성 PVC/DataVolume 명시적 `storageClassName` 고정.
    - `pkg/images`: ConnectRPC 청크 업로드(`UploadImageChunk` 순서·크기·`io.Pipe()` `64 KiB` 중계 + QCOW2 `10 GiB` `-1/0/+1` 바이트 경계 및 오버플로 단위 테스트), 고정 IP `DialContext` + 5홉 `CheckRedirect` URL 인제스트(`source.http` 무방출), `ImageCloneReservationLock` 동시성/재시작 복구 테스트, 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` 생성 및 무참조 버전 전용 GC.
