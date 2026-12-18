@@ -175,6 +175,21 @@
         "traces/flux_07_static_webhook_redaction_dual_path.ndjson"
       ],
       "traceCheck": "scripts/tla/checks/flux.mjs"
+    },
+    {
+      "id": "storage-day2",
+      "tla": "StorageDay2.tla",
+      "cfg": "StorageDay2.cfg",
+      "traces": [
+        "traces/storage_01_stage1_nfs_default_switch_and_resync.ndjson",
+        "traces/storage_02_hci_longhorn_and_single_node_ceph.ndjson",
+        "traces/storage_03_ha_auto_talos_and_ceph_rep3.ndjson",
+        "traces/storage_04_drain_pending_pvc_race_abort_and_tombstone.ndjson",
+        "traces/storage_05_same_slot_same_size_swap_blocks_wipe.ndjson",
+        "traces/storage_06_create_pool_prefence_orphan_abort_and_live_sc_release.ndjson",
+        "traces/storage_07_drain_prefence_inflight_persist_abort_and_quiesced_tombstone.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/storage_day2.mjs"
     }
   ]
 }

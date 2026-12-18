@@ -60,14 +60,16 @@ function testRealManifest() {
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
-  assert.equal(manifest.suites.length, 14);
-  assert.equal(totalTraces, 77);
+  assert.equal(manifest.suites.length, 15);
+  assert.equal(totalTraces, 84);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
   assert.equal(bootSuite.traceCheck, "scripts/tla/checks/tlsboot.mjs");
   const fluxSuite = manifest.suites.find((s) => s.id === "flux-webhook-refresh");
   assert.equal(fluxSuite.traceCheck, "scripts/tla/checks/flux.mjs");
+  const storageDay2Suite = manifest.suites.find((s) => s.id === "storage-day2");
+  assert.equal(storageDay2Suite.traceCheck, "scripts/tla/checks/storage_day2.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -333,7 +335,7 @@ function testGitIncrementalPlanning() {
       fs.appendFileSync(path.join(repo, ".github/workflows/release.yml"), "\n");
     });
     assert.equal(workflowPlan.mode, "full");
-    assert.equal(workflowPlan.suites.length, 14);
+    assert.equal(workflowPlan.suites.length, 15);
     assert.equal(workflowPlan.suites.every((s) => s.allowCache === false && s.saveCache === true), true);
 
     const runnerPlan = makeBranch("runner-edit", () => {
@@ -454,7 +456,7 @@ function testGitIncrementalPlanning() {
     git(repo, "commit", "-m", "delete extra json");
     const extraDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "extra-file-base" });
     assert.equal(extraDeletePlan.mode, "full");
-    assert.equal(extraDeletePlan.suites.length, 14);
+    assert.equal(extraDeletePlan.suites.length, 15);
     assert.equal(extraDeletePlan.suites.every((s) => s.allowCache === false), true);
 
     git(repo, "checkout", "-b", "shared-cfg-base", "main");
