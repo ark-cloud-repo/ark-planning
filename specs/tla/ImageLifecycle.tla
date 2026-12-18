@@ -22,15 +22,19 @@ VARIABLES
     acceptedChunks,
     cdiStreamOpen,
     activeClones,
+    ctrlRecovering,
+    cloneReserved,
     vmPhase,
-    vmImage,
+    vmGitImage,
+    vmLiveImage,
     vmClonerRole,
     secretExists,
     secretApproved,
     vmPendingSecret,
     vmGitSecretRef,
     vmLiveSecretRef,
-    gitPlaintextSecret
+    gitPlaintextSecret,
+    deleteStartedRecovering
 
 vars == <<
     allowPrivateLan,
@@ -48,15 +52,19 @@ vars == <<
     acceptedChunks,
     cdiStreamOpen,
     activeClones,
+    ctrlRecovering,
+    cloneReserved,
     vmPhase,
-    vmImage,
+    vmGitImage,
+    vmLiveImage,
     vmClonerRole,
     secretExists,
     secretApproved,
     vmPendingSecret,
     vmGitSecretRef,
     vmLiveSecretRef,
-    gitPlaintextSecret
+    gitPlaintextSecret,
+    deleteStartedRecovering
 >>
 
 Images == {"img1", "img2"}
@@ -79,7 +87,7 @@ DvSourceKinds == {"None", "Upload", "DirectHTTP"}
 UrlClasses == {"None", "PublicHTTPS", "PrivateLAN", "MetadataOrClusterInternal"}
 HopTargets == {"PublicHTTPS", "PrivateLAN", "MetadataOrClusterInternal"}
 SessionTokens == {"None", "s1", "s2"}
-VMPhases == {"Absent", "Cloning", "Running"}
+VMPhases == {"Absent", "Committed", "Cloning", "Running"}
 VMImageRefs == {"None", "img1", "img2"}
 ClonerRoles == {"ApprovedController", "UnapprovedTenantSA"}
 VMClonerStates == {"None", "ApprovedController", "UnapprovedTenantSA"}
@@ -100,7 +108,7 @@ UploadingImageSet ==
     {i \in Images : imgStatus[i] = "Uploading"}
 
 CloningVMsFor(i) ==
-    {v \in VMs : vmPhase[v] = "Cloning" /\ vmImage[v] = i}
+    {v \in VMs : vmPhase[v] = "Cloning" /\ vmLiveImage[v] = i}
 
 UrlTargetAllowed(uClass) ==
     /\ uClass \in {"PublicHTTPS", "PrivateLAN"}
@@ -122,8 +130,11 @@ Init ==
     /\ acceptedChunks = [i \in Images |-> {}]
     /\ cdiStreamOpen = [i \in Images |-> FALSE]
     /\ activeClones = [i \in Images |-> 0]
+    /\ ctrlRecovering = FALSE
+    /\ cloneReserved = [v \in VMs |-> "None"]
     /\ vmPhase = [v \in VMs |-> "Absent"]
-    /\ vmImage = [v \in VMs |-> "None"]
+    /\ vmGitImage = [v \in VMs |-> "None"]
+    /\ vmLiveImage = [v \in VMs |-> "None"]
     /\ vmClonerRole = [v \in VMs |-> "None"]
     /\ secretExists = [v \in VMs |-> {}]
     /\ secretApproved = [v \in VMs |-> {}]
@@ -131,6 +142,7 @@ Init ==
     /\ vmGitSecretRef = [v \in VMs |-> "None"]
     /\ vmLiveSecretRef = [v \in VMs |-> "None"]
     /\ gitPlaintextSecret = [v \in VMs |-> FALSE]
+    /\ deleteStartedRecovering = [i \in Images |-> FALSE]
 
 \* 1. Contract-First Chunked Upload (Finding #5):
 \* 1a. ImageService.InitImageUpload: allocates source.upload DataVolume (immediate bind)
@@ -152,9 +164,10 @@ InitImageUpload(i, s) ==
     /\ acceptedChunks' = [acceptedChunks EXCEPT ![i] = {}]
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
-        allowPrivateLan, activeUploads, activeClones, vmPhase, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        allowPrivateLan, activeUploads, activeClones, ctrlRecovering, cloneReserved,
+        vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
        >>
 
 \* 1b. ImageService.UploadImageChunk: verifies session token, exact contiguous
@@ -180,9 +193,10 @@ UploadImageChunk(i, s, seq) ==
     /\ acceptedChunks' = [acceptedChunks EXCEPT ![i] = acceptedChunks[i] \cup {seq}]
     /\ UNCHANGED <<
         allowPrivateLan, imgSource, imgUrlClass, urlHopCount, lastDialedClass,
-        dvExists, dvSourceKind, dsReady, sessionToken, activeClones, vmPhase,
-        vmImage, vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        dvExists, dvSourceKind, dsReady, sessionToken, activeClones, ctrlRecovering,
+        cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists,
+        secretApproved, vmPendingSecret, vmGitSecretRef, vmLiveSecretRef,
+        gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* 1c. ImageService.CompleteImageUpload: verifies total_chunks / total_bytes / sha256,
@@ -204,9 +218,10 @@ CompleteImageUpload(i, s, totalChunks) ==
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
         allowPrivateLan, imgSource, imgUrlClass, urlHopCount, lastDialedClass,
-        dvExists, dvSourceKind, chunkSeq, acceptedChunks, activeClones, vmPhase,
-        vmImage, vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        dvExists, dvSourceKind, chunkSeq, acceptedChunks, activeClones, ctrlRecovering,
+        cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists,
+        secretApproved, vmPendingSecret, vmGitSecretRef, vmLiveSecretRef,
+        gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* 1d. ImageService.AbortImageUpload (or session expiry / magic-byte / checksum failure):
@@ -225,8 +240,9 @@ AbortImageUpload(i) ==
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
         allowPrivateLan, imgSource, imgUrlClass, urlHopCount, lastDialedClass,
-        activeClones, vmPhase, vmImage, vmClonerRole, secretExists, secretApproved,
-        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        activeClones, ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* 2. Control-Plane Pinned-IP URL Import via cdi-uploadproxy (Finding #4):
@@ -250,9 +266,10 @@ CreateImageFromUrl(i, initialClass) ==
     /\ acceptedChunks' = [acceptedChunks EXCEPT ![i] = {}]
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
-        allowPrivateLan, activeUploads, activeClones, vmPhase, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        allowPrivateLan, activeUploads, activeClones, ctrlRecovering, cloneReserved,
+        vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
        >>
 
 \* Each connect or HTTP 30x redirect hop resolves live DNS (which may rebind!)
@@ -271,8 +288,9 @@ ConnectOrRedirectUrlHop(i, resolvedClass) ==
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         dvExists, dvSourceKind, dsReady, sessionToken, chunkSeq, acceptedChunks,
-        activeClones, vmPhase, vmImage, vmClonerRole, secretExists, secretApproved,
-        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        activeClones, ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
        >>
 
 CompleteUrlImport(i) ==
@@ -290,8 +308,9 @@ CompleteUrlImport(i) ==
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgSource, imgUrlClass, lastDialedClass,
         dvExists, dvSourceKind, sessionToken, chunkSeq, acceptedChunks,
-        activeClones, vmPhase, vmImage, vmClonerRole, secretExists, secretApproved,
-        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        activeClones, ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* Redirect SSRF block, DNS-rebinding rejection, redirect limit exceeded, or upstream error:
@@ -308,9 +327,10 @@ FailUrlImport(i) ==
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgSource, imgUrlClass, sessionToken,
-        chunkSeq, acceptedChunks, activeClones, vmPhase, vmImage, vmClonerRole,
-        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
-        vmLiveSecretRef, gitPlaintextSecret
+        chunkSeq, acceptedChunks, activeClones, ctrlRecovering, cloneReserved,
+        vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
        >>
 
 \* 3. OCI containerDisk Catalog Registration: instant Ready, no Golden PVC needed.
@@ -330,12 +350,43 @@ RegisterOciImage(i) ==
     /\ acceptedChunks' = [acceptedChunks EXCEPT ![i] = {}]
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
-        allowPrivateLan, activeUploads, activeClones, vmPhase, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        allowPrivateLan, activeUploads, activeClones, ctrlRecovering, cloneReserved,
+        vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
        >>
 
-\* 4. Least-Privilege CDI Clone RBAC (Finding #3) + Immutable Versioned cloud-init Secrets (Finding #7):
+\* 4. Least-Privilege CDI Clone RBAC (Finding #3) + Immutable Versioned cloud-init Secrets (Finding #7)
+\*    + ImageCloneReservationLock 3-way ref / restart recovery (r2 #1):
+ReserveClone(v, i) ==
+    /\ ~ctrlRecovering
+    /\ vmPhase[v] = "Absent"
+    /\ cloneReserved[v] = "None"
+    /\ vmGitImage[v] = "None"
+    /\ vmLiveImage[v] = "None"
+    /\ imgStatus[i] = "Ready"
+    /\ cloneReserved' = [cloneReserved EXCEPT ![v] = i]
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
+        ctrlRecovering, vmPhase, vmGitImage, vmLiveImage, vmClonerRole,
+        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
+       >>
+
+AbortCloneReservation(v) ==
+    /\ cloneReserved[v] # "None"
+    /\ cloneReserved' = [cloneReserved EXCEPT ![v] = "None"]
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
+        ctrlRecovering, vmPhase, vmGitImage, vmLiveImage, vmClonerRole,
+        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
+       >>
+
 \* 4a. Prepare immutable Secret/<tenant>/<vm>-cloudinit-<ver> (immutable: true) BEFORE Git commit.
 \* Never overwrites an existing version in place!
 PrepareCloudInitSecret(v, ver) ==
@@ -349,13 +400,13 @@ PrepareCloudInitSecret(v, ver) ==
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
         sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
-        vmPhase, vmImage, vmClonerRole, secretApproved, vmGitSecretRef,
-        vmLiveSecretRef
+        ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretApproved, vmGitSecretRef, vmLiveSecretRef,
+        deleteStartedRecovering
        >>
 
-\* 4b. Commit VM create or cloud-init rotation referencing the prepared immutable version.
-\* Cross-namespace CDI DataSource clone requires role = "ApprovedController"
-\* (virt-controller / kustomize-controller / ark-control-plane; tenant SAs rejected).
+\* 4b. Commit VM create (atomically handing off cloneReserved -> vmGitImage) or cloud-init rotation.
+\* Cross-namespace CDI DataSource clone requires role = "ApprovedController".
 CommitVmCloudInit(v, i, role) ==
     /\ role \in ClonerRoles
     /\ vmPendingSecret[v] # "None"
@@ -366,26 +417,32 @@ CommitVmCloudInit(v, i, role) ==
        /\ vmPendingSecret' = [vmPendingSecret EXCEPT ![v] = "None"]
        /\ gitPlaintextSecret' = [gitPlaintextSecret EXCEPT ![v] = FALSE]
        /\ IF vmPhase[v] = "Absent"
-          THEN /\ imgStatus[i] = "Ready"
-               /\ vmImage' = [vmImage EXCEPT ![v] = i]
-               /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = ver]
+          THEN /\ ~ctrlRecovering
+               /\ cloneReserved[v] = i
+               /\ vmGitImage[v] = "None"
+               /\ vmLiveImage[v] = "None"
+               /\ imgStatus[i] = "Ready"
+               /\ cloneReserved' = [cloneReserved EXCEPT ![v] = "None"]
+               /\ vmGitImage' = [vmGitImage EXCEPT ![v] = i]
                /\ IF imgSource[i] \in {"Upload", "URL"}
                   THEN /\ role = "ApprovedController"
                        /\ dsReady[i] = TRUE
                        /\ dvExists[i] = TRUE
-                       /\ vmPhase' = [vmPhase EXCEPT ![v] = "Cloning"]
-                       /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = role]
-                       /\ activeClones' = [activeClones EXCEPT ![i] = activeClones[i] + 1]
+                       /\ vmPhase' = [vmPhase EXCEPT ![v] = "Committed"]
+                       /\ UNCHANGED <<vmLiveImage, vmLiveSecretRef, vmClonerRole, activeClones>>
                   ELSE /\ vmPhase' = [vmPhase EXCEPT ![v] = "Running"]
+                       /\ vmLiveImage' = [vmLiveImage EXCEPT ![v] = i]
+                       /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = ver]
                        /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = "None"]
                        /\ UNCHANGED activeClones
-          ELSE /\ vmPhase[v] \in {"Cloning", "Running"}
-               /\ vmImage[v] = i
-               /\ UNCHANGED <<vmPhase, vmImage, vmClonerRole, vmLiveSecretRef, activeClones>>
+          ELSE /\ vmPhase[v] \in {"Committed", "Cloning", "Running"}
+               /\ vmGitImage[v] = i
+               /\ UNCHANGED <<cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole, vmLiveSecretRef, activeClones>>
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
-        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, secretExists
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, secretExists,
+        ctrlRecovering, deleteStartedRecovering
        >>
 
 \* 4c. Git commit fails after PrepareCloudInitSecret: previous vmGitSecretRef and
@@ -397,21 +454,24 @@ FailVmCloudInitCommit(v) ==
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
         sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
-        vmPhase, vmImage, vmClonerRole, secretExists, secretApproved,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretExists, secretApproved, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* 4d. Flux reconciles & VM reboots onto newly committed vmGitSecretRef.
 SyncVmLiveCloudInit(v) ==
     /\ vmPhase[v] \in {"Cloning", "Running"}
+    /\ vmGitImage[v] # "None"
     /\ vmLiveSecretRef[v] # vmGitSecretRef[v]
     /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = vmGitSecretRef[v]]
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
         sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
-        vmPhase, vmImage, vmClonerRole, secretExists, secretApproved,
-        vmPendingSecret, vmGitSecretRef, gitPlaintextSecret
+        ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
+        vmGitSecretRef, gitPlaintextSecret, deleteStartedRecovering
        >>
 
 \* 4e. Garbage-collect ONLY unreferenced cloud-init Secret versions.
@@ -426,17 +486,23 @@ GcUnreferencedCloudInitSecret(v, ver) ==
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
         sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
-        vmPhase, vmImage, vmClonerRole, vmPendingSecret, vmGitSecretRef,
-        vmLiveSecretRef, gitPlaintextSecret
+        ctrlRecovering, cloneReserved, vmPhase, vmGitImage, vmLiveImage,
+        vmClonerRole, vmPendingSecret, vmGitSecretRef, vmLiveSecretRef,
+        gitPlaintextSecret, deleteStartedRecovering
        >>
 
-\* 4f. Launch VM from catalog without cloud-init (enforcing Least-Privilege Clone RBAC).
+\* 4f. Launch VM from catalog without cloud-init (atomically handing off cloneReserved -> vmGitImage).
 LaunchVmWithoutCloudInit(v, i, role) ==
     /\ role \in ClonerRoles
+    /\ ~ctrlRecovering
     /\ vmPhase[v] = "Absent"
     /\ vmPendingSecret[v] = "None"
+    /\ cloneReserved[v] = i
+    /\ vmGitImage[v] = "None"
+    /\ vmLiveImage[v] = "None"
     /\ imgStatus[i] = "Ready"
-    /\ vmImage' = [vmImage EXCEPT ![v] = i]
+    /\ cloneReserved' = [cloneReserved EXCEPT ![v] = "None"]
+    /\ vmGitImage' = [vmGitImage EXCEPT ![v] = i]
     /\ vmGitSecretRef' = [vmGitSecretRef EXCEPT ![v] = "None"]
     /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = "None"]
     /\ gitPlaintextSecret' = [gitPlaintextSecret EXCEPT ![v] = FALSE]
@@ -444,22 +510,46 @@ LaunchVmWithoutCloudInit(v, i, role) ==
        THEN /\ role = "ApprovedController"
             /\ dsReady[i] = TRUE
             /\ dvExists[i] = TRUE
-            /\ vmPhase' = [vmPhase EXCEPT ![v] = "Cloning"]
-            /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = role]
-            /\ activeClones' = [activeClones EXCEPT ![i] = activeClones[i] + 1]
+            /\ vmPhase' = [vmPhase EXCEPT ![v] = "Committed"]
+            /\ UNCHANGED <<vmLiveImage, vmClonerRole, activeClones>>
        ELSE /\ vmPhase' = [vmPhase EXCEPT ![v] = "Running"]
+            /\ vmLiveImage' = [vmLiveImage EXCEPT ![v] = i]
             /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = "None"]
             /\ UNCHANGED activeClones
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
         sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, secretExists,
-        secretApproved, vmPendingSecret
+        secretApproved, vmPendingSecret, ctrlRecovering, deleteStartedRecovering
+       >>
+
+StartLiveVmClone(v, role) ==
+    /\ role \in ClonerRoles
+    /\ vmPhase[v] = "Committed"
+    /\ vmGitImage[v] \in Images
+    /\ LET i == vmGitImage[v] IN
+       /\ imgSource[i] \in {"Upload", "URL"}
+       /\ role = "ApprovedController"
+       /\ imgStatus[i] = "Ready"
+       /\ dsReady[i] = TRUE
+       /\ dvExists[i] = TRUE
+       /\ vmPhase' = [vmPhase EXCEPT ![v] = "Cloning"]
+       /\ vmLiveImage' = [vmLiveImage EXCEPT ![v] = i]
+       /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = role]
+       /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = vmGitSecretRef[v]]
+       /\ activeClones' = [activeClones EXCEPT ![i] = activeClones[i] + 1]
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, ctrlRecovering,
+        cloneReserved, vmGitImage, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
        >>
 
 FinishVmClone(v) ==
     /\ vmPhase[v] = "Cloning"
-    /\ LET i == vmImage[v] IN
+    /\ LET i == vmLiveImage[v] IN
        /\ i \in Images
        /\ activeClones[i] > 0
        /\ activeClones' = [activeClones EXCEPT ![i] = activeClones[i] - 1]
@@ -467,50 +557,102 @@ FinishVmClone(v) ==
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
-        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, ctrlRecovering,
+        cloneReserved, vmGitImage, vmLiveImage, vmClonerRole, secretExists,
+        secretApproved, vmPendingSecret, vmGitSecretRef, vmLiveSecretRef,
+        gitPlaintextSecret, deleteStartedRecovering
        >>
 
-DeleteVm(v) ==
-    /\ vmPhase[v] \in {"Cloning", "Running"}
-    /\ LET i == vmImage[v] IN
+DeleteVmFromGit(v) ==
+    /\ vmGitImage[v] # "None"
+    /\ vmGitImage' = [vmGitImage EXCEPT ![v] = "None"]
+    /\ vmGitSecretRef' = [vmGitSecretRef EXCEPT ![v] = "None"]
+    /\ vmPendingSecret' = [vmPendingSecret EXCEPT ![v] = "None"]
+    /\ vmPhase' = IF vmLiveImage[v] = "None" THEN [vmPhase EXCEPT ![v] = "Absent"] ELSE vmPhase
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
+        ctrlRecovering, cloneReserved, vmLiveImage, vmClonerRole, secretExists,
+        secretApproved, vmLiveSecretRef, gitPlaintextSecret,
+        deleteStartedRecovering
+       >>
+
+PruneLiveVm(v) ==
+    /\ vmGitImage[v] = "None"
+    /\ vmLiveImage[v] # "None"
+    /\ LET i == vmLiveImage[v] IN
        /\ activeClones' =
             IF vmPhase[v] = "Cloning" /\ i \in Images
             THEN [activeClones EXCEPT ![i] = activeClones[i] - 1]
             ELSE activeClones
     /\ vmPhase' = [vmPhase EXCEPT ![v] = "Absent"]
-    /\ vmImage' = [vmImage EXCEPT ![v] = "None"]
+    /\ vmLiveImage' = [vmLiveImage EXCEPT ![v] = "None"]
     /\ vmClonerRole' = [vmClonerRole EXCEPT ![v] = "None"]
-    /\ vmPendingSecret' = [vmPendingSecret EXCEPT ![v] = "None"]
-    /\ vmGitSecretRef' = [vmGitSecretRef EXCEPT ![v] = "None"]
     /\ vmLiveSecretRef' = [vmLiveSecretRef EXCEPT ![v] = "None"]
     /\ gitPlaintextSecret' = [gitPlaintextSecret EXCEPT ![v] = FALSE]
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
         urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
-        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, secretExists,
-        secretApproved
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, ctrlRecovering,
+        cloneReserved, vmGitImage, secretExists, secretApproved,
+        vmPendingSecret, vmGitSecretRef, deleteStartedRecovering
        >>
 
-\* 5. Safe DeleteImage: refused while active CDI clones or active upload/import stream exist.
+RestartControlPlane ==
+    /\ ~ctrlRecovering
+    /\ ((\E i \in Images : imgStatus[i] \in {"Ready", "Failed", "Deleting"})
+        \/ (\E v \in VMs : cloneReserved[v] # "None" \/ vmGitImage[v] # "None" \/ vmLiveImage[v] # "None"))
+    /\ ctrlRecovering' = TRUE
+    /\ cloneReserved' = [v \in VMs |-> "None"]
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
+        vmPhase, vmGitImage, vmLiveImage, vmClonerRole, secretExists,
+        secretApproved, vmPendingSecret, vmGitSecretRef, vmLiveSecretRef,
+        gitPlaintextSecret, deleteStartedRecovering
+       >>
+
+CompleteRestartRecovery ==
+    /\ ctrlRecovering = TRUE
+    /\ ctrlRecovering' = FALSE
+    /\ UNCHANGED <<
+        allowPrivateLan, activeUploads, imgStatus, imgSource, imgUrlClass,
+        urlHopCount, lastDialedClass, dvExists, dvSourceKind, dsReady,
+        sessionToken, chunkSeq, acceptedChunks, cdiStreamOpen, activeClones,
+        cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole,
+        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret, deleteStartedRecovering
+       >>
+
+\* 5. Safe DeleteImage: refused during recovery or while reservations, Git refs, live refs, active clones, or streams exist.
 BeginDeleteImage(i) ==
+    /\ ~ctrlRecovering
     /\ imgStatus[i] \in {"Ready", "Failed"}
     /\ activeClones[i] = 0
     /\ cdiStreamOpen[i] = FALSE
+    /\ (\A v \in VMs : cloneReserved[v] # i)
+    /\ (\A v \in VMs : vmGitImage[v] # i)
+    /\ (\A v \in VMs : vmLiveImage[v] # i)
     /\ imgStatus' = [imgStatus EXCEPT ![i] = "Deleting"]
     /\ dsReady' = [dsReady EXCEPT ![i] = FALSE]
+    /\ deleteStartedRecovering' = [deleteStartedRecovering EXCEPT ![i] = ctrlRecovering]
     /\ UNCHANGED <<
         allowPrivateLan, activeUploads, imgSource, imgUrlClass, urlHopCount,
         lastDialedClass, dvExists, dvSourceKind, sessionToken, chunkSeq,
-        acceptedChunks, cdiStreamOpen, activeClones, vmPhase, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        acceptedChunks, cdiStreamOpen, activeClones, ctrlRecovering,
+        cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole,
+        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret
        >>
 
 FinalizeDeleteImage(i) ==
     /\ imgStatus[i] = "Deleting"
     /\ activeClones[i] = 0
+    /\ (\A v \in VMs : cloneReserved[v] # i)
+    /\ (\A v \in VMs : vmGitImage[v] # i)
+    /\ (\A v \in VMs : vmLiveImage[v] # i)
     /\ imgStatus' = [imgStatus EXCEPT ![i] = "Absent"]
     /\ imgSource' = [imgSource EXCEPT ![i] = "None"]
     /\ imgUrlClass' = [imgUrlClass EXCEPT ![i] = "None"]
@@ -523,10 +665,12 @@ FinalizeDeleteImage(i) ==
     /\ chunkSeq' = [chunkSeq EXCEPT ![i] = 0]
     /\ acceptedChunks' = [acceptedChunks EXCEPT ![i] = {}]
     /\ cdiStreamOpen' = [cdiStreamOpen EXCEPT ![i] = FALSE]
+    /\ deleteStartedRecovering' = [deleteStartedRecovering EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<
-        allowPrivateLan, activeUploads, activeClones, vmPhase, vmImage,
-        vmClonerRole, secretExists, secretApproved, vmPendingSecret,
-        vmGitSecretRef, vmLiveSecretRef, gitPlaintextSecret
+        allowPrivateLan, activeUploads, activeClones, ctrlRecovering,
+        cloneReserved, vmPhase, vmGitImage, vmLiveImage, vmClonerRole,
+        secretExists, secretApproved, vmPendingSecret, vmGitSecretRef,
+        vmLiveSecretRef, gitPlaintextSecret
        >>
 
 Next ==
@@ -539,14 +683,20 @@ Next ==
     \/ \E i \in Images : CompleteUrlImport(i)
     \/ \E i \in Images : FailUrlImport(i)
     \/ \E i \in Images : RegisterOciImage(i)
+    \/ \E v \in VMs, i \in Images : ReserveClone(v, i)
+    \/ \E v \in VMs : AbortCloneReservation(v)
     \/ \E v \in VMs, ver \in SecretVersions : PrepareCloudInitSecret(v, ver)
     \/ \E v \in VMs, i \in Images, r \in ClonerRoles : CommitVmCloudInit(v, i, r)
     \/ \E v \in VMs : FailVmCloudInitCommit(v)
     \/ \E v \in VMs : SyncVmLiveCloudInit(v)
     \/ \E v \in VMs, ver \in SecretVersions : GcUnreferencedCloudInitSecret(v, ver)
     \/ \E v \in VMs, i \in Images, r \in ClonerRoles : LaunchVmWithoutCloudInit(v, i, r)
+    \/ \E v \in VMs, r \in ClonerRoles : StartLiveVmClone(v, r)
     \/ \E v \in VMs : FinishVmClone(v)
-    \/ \E v \in VMs : DeleteVm(v)
+    \/ \E v \in VMs : DeleteVmFromGit(v)
+    \/ \E v \in VMs : PruneLiveVm(v)
+    \/ RestartControlPlane
+    \/ CompleteRestartRecovery
     \/ \E i \in Images : BeginDeleteImage(i)
     \/ \E i \in Images : FinalizeDeleteImage(i)
 
@@ -570,8 +720,11 @@ TypeOK ==
     /\ acceptedChunks \in [Images -> SUBSET (0..(MaxChunks - 1))]
     /\ cdiStreamOpen \in [Images -> BOOLEAN]
     /\ activeClones \in [Images -> 0..Cardinality(VMs)]
+    /\ ctrlRecovering \in BOOLEAN
+    /\ cloneReserved \in [VMs -> VMImageRefs]
     /\ vmPhase \in [VMs -> VMPhases]
-    /\ vmImage \in [VMs -> VMImageRefs]
+    /\ vmGitImage \in [VMs -> VMImageRefs]
+    /\ vmLiveImage \in [VMs -> VMImageRefs]
     /\ vmClonerRole \in [VMs -> VMClonerStates]
     /\ secretExists \in [VMs -> SUBSET SecretVersions]
     /\ secretApproved \in [VMs -> SUBSET SecretVersions]
@@ -579,6 +732,7 @@ TypeOK ==
     /\ vmGitSecretRef \in [VMs -> SecretRefs]
     /\ vmLiveSecretRef \in [VMs -> SecretRefs]
     /\ gitPlaintextSecret \in [VMs -> BOOLEAN]
+    /\ deleteStartedRecovering \in [Images -> BOOLEAN]
 
 UploadConcurrencyBounded ==
     /\ activeUploads <= MaxUploadSlots
@@ -618,8 +772,8 @@ LeastPrivilegeCloneRBAC ==
 VMNeverClonesUnreadyImage ==
     \A v \in VMs :
         (vmPhase[v] = "Cloning") =>
-            /\ vmImage[v] \in Images
-            /\ LET i == vmImage[v] IN
+            /\ vmLiveImage[v] \in Images
+            /\ LET i == vmLiveImage[v] IN
                /\ imgStatus[i] = "Ready"
                /\ imgSource[i] \in {"Upload", "URL"}
                /\ dvExists[i] = TRUE
@@ -631,7 +785,26 @@ ActiveCloneCountExact ==
 
 NoDeleteDuringActiveClone ==
     \A i \in Images :
-        (imgStatus[i] \in {"Deleting", "Absent"}) => activeClones[i] = 0
+        (imgStatus[i] \in {"Deleting", "Absent"}) =>
+            /\ activeClones[i] = 0
+            /\ (\A v \in VMs : cloneReserved[v] # i /\ vmGitImage[v] # i /\ vmLiveImage[v] # i)
+
+ReservationRequiresReadyImage ==
+    \A v \in VMs :
+        (cloneReserved[v] \in Images) =>
+            /\ imgStatus[cloneReserved[v]] = "Ready"
+            /\ ~ctrlRecovering
+
+CommittedVmImageExists ==
+    \A v \in VMs :
+        (vmPhase[v] = "Committed" /\ vmGitImage[v] \in Images /\ imgSource[vmGitImage[v]] \in {"Upload", "URL"}) =>
+            /\ imgStatus[vmGitImage[v]] = "Ready"
+            /\ dvExists[vmGitImage[v]] = TRUE
+            /\ dsReady[vmGitImage[v]] = TRUE
+
+NoDeleteStartedDuringRecovery ==
+    \A i \in Images :
+        deleteStartedRecovering[i] = FALSE
 
 \* Finding #7a: Neither Git nor live VM ever points to an uncommitted/unapproved Secret version.
 NoUnapprovedCloudInitExposed ==
@@ -651,7 +824,11 @@ NoReferencedSecretDeleted ==
 NoPlaintextCloudInitInGit ==
     \A v \in VMs :
         /\ gitPlaintextSecret[v] = FALSE
-        /\ (vmPhase[v] = "Absent" => (vmGitSecretRef[v] = "None" /\ vmLiveSecretRef[v] = "None"))
+        /\ (vmPhase[v] = "Absent" =>
+                /\ vmGitSecretRef[v] = "None"
+                /\ vmLiveSecretRef[v] = "None"
+                /\ vmGitImage[v] = "None"
+                /\ vmLiveImage[v] = "None")
 
 NoOrphanUploadOrFailedVolumes ==
     \A i \in Images :

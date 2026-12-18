@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runFluxChecks } from "./checks/flux.mjs";
+import { runImageLifecycleChecks } from "./checks/image_lifecycle.mjs";
 import { runTlsBootChecks } from "./checks/tlsboot.mjs";
 import { runUploadPackChecks } from "./checks/uploadpack.mjs";
 import {
@@ -61,13 +62,15 @@ function testRealManifest() {
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
   assert.equal(manifest.suites.length, 15);
-  assert.equal(totalTraces, 80);
+  assert.equal(totalTraces, 81);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
   assert.equal(bootSuite.traceCheck, "scripts/tla/checks/tlsboot.mjs");
   const fluxSuite = manifest.suites.find((s) => s.id === "flux-webhook-refresh");
   assert.equal(fluxSuite.traceCheck, "scripts/tla/checks/flux.mjs");
+  const imageSuite = manifest.suites.find((s) => s.id === "image-lifecycle");
+  assert.equal(imageSuite.traceCheck, "scripts/tla/checks/image_lifecycle.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -686,6 +689,7 @@ function testTraceChecksAndMutations() {
   runUploadPackChecks(realTraces);
   runTlsBootChecks(realTraces);
   runFluxChecks(realTraces);
+  runImageLifecycleChecks(realTraces);
 
   withTempDir((tmp) => {
     copyTree(realTraces, path.join(tmp, "traces"));

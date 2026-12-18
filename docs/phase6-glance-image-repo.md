@@ -4,7 +4,8 @@
 - **계약 기준 커밋 (`ark-proto#2` `main` 머지 동결)**: `713f48c` (PR r2 `d8da3ee`, `proto/ark/v1/{common,image,workload}.proto` — `.proto` 무수정 동결)
 - **정형 검증 아티팩트**:
   - [ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla) / [ImageLifecycle.cfg](../specs/tla/ImageLifecycle.cfg)
-  - 샘플 `conform` 트레이스 3종: [image_01_upload_stream_and_vm_clone.ndjson](../specs/tla/traces/image_01_upload_stream_and_vm_clone.ndjson), [image_02_disconnect_cleanup_and_oci_launch.ndjson](../specs/tla/traces/image_02_disconnect_cleanup_and_oci_launch.ndjson), [image_03_lan_url_import_and_safe_delete.ndjson](../specs/tla/traces/image_03_lan_url_import_and_safe_delete.ndjson)
+  - 샘플 `conform` 트레이스 4종: [image_01_upload_stream_and_vm_clone.ndjson](../specs/tla/traces/image_01_upload_stream_and_vm_clone.ndjson), [image_02_disconnect_cleanup_and_oci_launch.ndjson](../specs/tla/traces/image_02_disconnect_cleanup_and_oci_launch.ndjson), [image_03_lan_url_import_and_safe_delete.ndjson](../specs/tla/traces/image_03_lan_url_import_and_safe_delete.ndjson), [image_04_clone_reservation_restart_recovery_and_ref_handoff.ndjson](../specs/tla/traces/image_04_clone_reservation_restart_recovery_and_ref_handoff.ndjson)
+  - 트레이스·음성 변이 검증기: [image_lifecycle.mjs](../scripts/tla/checks/image_lifecycle.mjs)
 - **분할 범위 안내**: Day-2 스토리지 Stage 1(외부 스토리지·로컬 경로·기본 풀 전환·풀 드레인) 및 Stage 2(HCI 노드 빈 디스크 확장·Longhorn/Rook-Ceph) 명세와 `StorageDay2.tla`는 3라운드 분할 규칙에 따라 별도 PR(`docs/phase6-day2-storage.md`)로 분리 관리한다.
 - **작성자**: Keel Architect (`ark` 구조·계약·경계 설계 & `everystate@0.4.6` TLA+ 모델 검증)
 - **기준 베이스라인 (`v0.3.2` on `origin/main`)**:
@@ -27,7 +28,7 @@
   - 브라우저 파일 업로드는 별도 비규격 REST 경로 대신 `ark-proto`에 정의된 **`ImageService.{InitImageUpload, UploadImageChunk, CompleteImageUpload, AbortImageUpload}`** ConnectRPC 절차로만 전송한다. 컨트롤 플레인이 세션 토큰·연속 `sequence_number`·`byte_offset`·청크 크기 상한(`max_chunk_bytes = 4 MiB`)·`36 KiB` 매직 바이트를 검증한 뒤 `io.Pipe()`와 `64 KiB` 고정 버퍼로 `cdi-uploadproxy`(`/v1beta1/upload`)에 중계하며, 취소·타임아웃 시 미완성 `DataVolume`/`PVC`를 즉시 회수한다.
   - URL 임포트(`CreateImageFromUrl`) 역시 `ark-control-plane` 내부에서 커스텀 `DialContext`(DNS 해석 결과 전수 Tier 0/1 검증 후 **검증된 IP 리터럴로 직접 연결**)와 `CheckRedirect`(최대 5홉, 매 홉 스킴·호스트·포트·고정 IP 재검증)를 거쳐 `cdi-uploadproxy`로 스트리밍함으로써 DNS 리바인딩·리다이렉트 SSRF·CDI 직접 우회 경로를 원천 차단한다.
 - **후보 A2 (기각: `state.git/images/`에 `DataVolume` YAML을 커밋하거나 CDI `source.http`에 URL 직접 위임)**:
-  - Flux 비동기 적용 대기 때문에 `UploadReady` + `UploadTokenRequest` 동기 파이프라인이 성립하지 않으며, 업로드 중단 시 Flux가 삭제된 미완성 `DataVolume`을 되살리는 레이스가 발생한다. 또한 CDI `cdi-importer` 파드에 `source.http`를 위임하면 컨트롤 플레인 검증 직후 DNS 리바인딩이나 `302` 리다이렉트로 `169.254.169.254` 또는 클러스터 내부 대역이 뚫린다 (`ImageLifecycle.tla` 변이 검증 `IMUT-2`로 입증).
+  - Flux 비동기 적용 대기 때문에 `UploadReady` + `UploadTokenRequest` 동기 파이프라인이 성립하지 않으며, 업로드 중단 시 Flux가 삭제된 미완성 `DataVolume`을 되살리는 레이스가 발생한다. 또한 CDI `cdi-importer` 파드에 `source.http`를 위임하면 컨트롤 플레인 검증 직후 DNS 리바인딩이나 `302` 리다이렉트로 `169.254.169.254` 또는 클러스터 내부 대역이 뚫린다 (`ImageLifecycle.tla` `NoBlockedTargetEverDialed` 불변식으로 입증).
 
 | 평가 항목 | 후보 A1 (계약 우선 청크 RPC + 고정 IP `cdi-uploadproxy` 인제스트) | 후보 A2 (`state.git` `DataVolume` / CDI `source.http` 위임) |
 | :--- | :---: | :---: |
@@ -70,7 +71,7 @@
    - **기생성 고착 VM `prod-core/test` 런북 복구 절차 (동일 VM `Running` 전환 검증)**:
      1. **진단**: `Subnet/test`의 `Synced: false`(`PARENT_VPC_NOT_FOUND`)와 `virt-launcher-test` 파드의 `Init:0/2` CNI 대기 상태를 확인한다.
      2. **서브넷 교정 (`spec.vpc` 불변성 대응)**: Kube-OVN `Subnet.spec.vpc` 필드는 생성 후 제자리 변경이 불가능하므로 `Subnet/test`를 GitOps(`state.git`)에서 `"ovn-cluster"`를 가리키도록 교체·재생성하여 `kube-ovn-controller`가 OVN 논리 스위치 `test`를 생성하고 `Subnet/test`가 `Ready=True`(`Synced: true`)에 도달하게 한다.
-     3. **동일 VM 복구 확인**: 기존 **`VirtualMachine/prod-core/test`를 재시작/재조정**(`virt-launcher-test` 파드 재생성)하여 새 서브넷으로 우회하지 않고도 **원래 고착되었던 `prod-core/test` VM 자체가 `Provisioning -> Running`으로 전환되고 해당 `Activity`가 `SUCCEEDED`로 수렴함**을 확인한다.
+     3. **동일 VM 복구 확인**: 기존 **`VirtualMachine/prod-core/test`를 재시작/재조정**(`virt-launcher-test` 파드 재생성)하여 새 서브넷으로 우회하지 않고도 **원래 고착되었던 `prod-core/test` VM 자체가 `Provisioning -> Running`으로 전환되고 Git 반영 `Activity`가 `ACTIVITY_STATUS_APPLIED`로 수렴하며 동일 VM 런타임 상태가 `Running`으로 전환됨**을 확인한다.
 
 ---
 
@@ -690,28 +691,30 @@ sequenceDiagram
 
 실행 환경: `everystate@0.4.6` (Rust 멀티워커 BFS 엔진, `-workers auto`, 목표 `< 2M` 고유 상태 내에서 전수 도달 상태 탐색 완료).
 
-### 6.1 모델 검증 요약표 (`Exit 0` + `conform` 3종 `Exit 0` + 음성 변이 `6 / 6` `Exit 12`)
+### 6.1 모델 검증 요약표 (`Exit 0` + `conform` 4종 `Exit 0` + 음성 `conform` 4/4 거부 + 고정 변이 `5 / 5` `Exit 12`)
 
 | 명세 파일 | 검증 불변식 수 | 생성 상태 수 (Transitions) | 고유 상태 수 (Distinct States) | 탐색 깊이 (Depth) | 소요 시간 | 종료 코드 | `conform` 트레이스 검증 |
 | :--- | :---: | ---: | ---: | :---: | :---: | :---: | :--- |
-| **[ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla)** ([.cfg](../specs/tla/ImageLifecycle.cfg)) | **13개** | `9,609,782` | **`1,292,175`** | `26` | `4s` | **`0` (PASS)** | 3종 전체 Exit `0` (`11`, `8`, `14` obs) |
+| **[ImageLifecycle.tla](../specs/tla/ImageLifecycle.tla)** ([.cfg](../specs/tla/ImageLifecycle.cfg)) | **16개** | `12,098,169` | **`1,326,900`** | `26` | `5s` | **`0` (PASS)** | 4종 전체 Exit `0` (`13`, `9`, `18`, `16` obs) |
 
-### 6.2 음성 변이(Negative Mutation) 버그 검출 증명 (`6 / 6` Exit `12`)
+### 6.2 고정 음성 변이 및 음성 트레이스 검출 (`scripts/tla/checks/image_lifecycle.mjs`)
 
-| 대상 명세 | 변이 ID 및 주입한 결함 | 검출된 위반 불변식 | 반례 상태 수 | 종료 코드 |
-| :--- | :--- | :--- | :---: | :---: |
-| `ImageLifecycle.tla` | **IMUT-1 (r1 #3)**: `LaunchVmWithoutCloudInit`에서 승인된 컨트롤러 SA 검증 제거 (`system:authenticated` 테넌트 SA 직접 클론 허용) | `LeastPrivilegeCloneRBAC` | `5` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-2 (r1 #4)**: `ConnectOrRedirectUrlHop`에서 홉별 SSRF/DNS 리바인딩 재검증 제거 (`PublicHTTPS` 통과 후 2번째 홉에서 `169.254.169.254` 연결) | `NoBlockedTargetEverDialed` | `3` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-3 (r1 #5)**: `UploadImageChunk`에서 `seq = chunkSeq[i]` 연속 순서 검증 제거 (순서 역전·재전송 청크 수락) | `OrderedBoundedChunkUpload` | `3` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-4 (r1 #7a)**: `PrepareCloudInitSecret`이 기존 참조 중인 Secret 버전을 제자리 덮어쓴 뒤 Git 커밋 실패 (미승인 설정 노출) | `NoUnapprovedCloudInitExposed` | `5` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-5 (r1 #7b)**: `GcUnreferencedCloudInitSecret`이 Git 참조만 확인하고 라이브 VM이 아직 사용 중인 이전 버전(`v1`)을 조기 삭제 | `NoReferencedSecretDeleted` | `7` | **`12`** |
-| `ImageLifecycle.tla` | **IMUT-6**: `AbortImageUpload` 시 미완성 `DataVolume`/PVC 정리 누락 (고아 볼륨 누수) | `NoOrphanUploadOrFailedVolumes` | `3` | **`12`** |
+| 대상 명세 | 변이 ID 및 주입한 결함 | 검출된 위반 불변식 | 종료 코드 |
+| :--- | :--- | :--- | :---: |
+| `ImageLifecycle.tla` | **IMUT-1**: `UploadImageChunk`에서 `seq = chunkSeq[i]` 연속 순서 검증 제거 | `OrderedBoundedChunkUpload` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-2**: `BeginDeleteImage`에서 인메모리 예약 `cloneReserved[v] # i` 검사 제거 | `NoDeleteDuringActiveClone` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-3**: `BeginDeleteImage`에서 `state.git` `HEAD` 참조 `vmGitImage[v] # i` 검사 제거 | `NoDeleteDuringActiveClone` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-4**: `BeginDeleteImage`에서 라이브 K8s 참조 `vmLiveImage[v] # i` 검사 제거 | `NoDeleteDuringActiveClone` | **`12`** |
+| `ImageLifecycle.tla` | **IMUT-5**: `BeginDeleteImage`에서 재시작 복구 가드 `~ctrlRecovering` 제거 | `NoDeleteStartedDuringRecovery` | **`12`** |
+
+- 추가로 `scripts/tla/checks/image_lifecycle.mjs`는 `BeginDeleteImage("img1")`이 (1) `Running` VM(`vmGitImage="img1"`, `vmLiveImage="img1"`), (2) Git 삭제 후 라이브 VM 잔존(`vmLiveImage="img1"`), (3) `cloneReserved="img1"`, (4) `ctrlRecovering=true` 상태에서 실행될 때 `everystate conform`이 `4 / 4` 비정상 종료(거부)함을 검증한다.
 
 ### 6.3 재현 명령어
 ```bash
 cd specs/tla
-bunx everystate@0.4.6 -workers auto ImageLifecycle.tla
-for tr in traces/image_*.ndjson; do bunx everystate@0.4.6 conform -trace "$tr" ImageLifecycle.tla; done
+bunx everystate@0.4.6 -workers auto -config ImageLifecycle.cfg ImageLifecycle.tla
+for tr in traces/image_*.ndjson; do bunx everystate@0.4.6 conform -config ImageLifecycle.cfg -trace "$tr" ImageLifecycle.tla; done
+node ../../scripts/tla/checks/image_lifecycle.mjs
 ```
 
 ---
@@ -719,7 +722,7 @@ for tr in traces/image_*.ndjson; do bunx everystate@0.4.6 conform -trace "$tr" I
 ## 7. Part A 저장소별 구현 계획 (`1 Task = 1 PR`) 및 실클러스터 E2E 게이트
 
 1. **`ark-planning` Split PR A (본 문서 · `ImageLifecycle` TLA+ 스위트)**:
-   - `docs/phase6-glance-image-repo.md`, `specs/tla/ImageLifecycle.{tla,cfg}`, `specs/tla/traces/image_01..03.ndjson`, `specs/tla/manifest.json` (`15` suites / `80` traces) 반영 및 CI `everystate@0.4.6` 통과.
+   - `docs/phase6-glance-image-repo.md`, `specs/tla/ImageLifecycle.{tla,cfg}`, `specs/tla/traces/image_01..04.ndjson`, `scripts/tla/checks/image_lifecycle.mjs`, `specs/tla/manifest.json` (`15` suites / `81` traces) 반영 및 CI `everystate@0.4.6` 통과.
 2. **`ark-proto` (`v0.4.0` 동결 계약 — `main` 머지 완료 `713f48c`)**:
    - `common.proto`, `workload.proto`(`CloudInitInput`/`CloudInitReference`), `image.proto`(청크 업로드·완료·취소 RPC) 동결 스텁 사용.
 3. **`ark-os-image` (`ark-images.yaml` + `cdi` 이그레스 차단 `NetworkPolicy`)**:
