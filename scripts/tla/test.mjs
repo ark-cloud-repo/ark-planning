@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runFluxChecks } from "./checks/flux.mjs";
+import { runStorageDay2Checks } from "./checks/storage_day2.mjs";
 import { runTlsBootChecks } from "./checks/tlsboot.mjs";
 import { runUploadPackChecks } from "./checks/uploadpack.mjs";
 import {
@@ -61,13 +62,15 @@ function testRealManifest() {
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
   assert.equal(manifest.suites.length, 16);
-  assert.equal(totalTraces, 83);
+  assert.equal(totalTraces, 85);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
   assert.equal(bootSuite.traceCheck, "scripts/tla/checks/tlsboot.mjs");
   const fluxSuite = manifest.suites.find((s) => s.id === "flux-webhook-refresh");
   assert.equal(fluxSuite.traceCheck, "scripts/tla/checks/flux.mjs");
+  const storageSuite = manifest.suites.find((s) => s.id === "storage-day2");
+  assert.equal(storageSuite.traceCheck, "scripts/tla/checks/storage_day2.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -287,6 +290,15 @@ function testGitIncrementalPlanning() {
     assert.deepEqual(
       fluxCheckPlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
       [{ id: "flux-webhook-refresh", runModel: false, runTraces: true }]
+    );
+
+    const storageDay2CheckPlan = makeBranch("storage-day2-check-edit", () => {
+      fs.appendFileSync(path.join(repo, "scripts/tla/checks/storage_day2.mjs"), "\n");
+    });
+    assert.equal(storageDay2CheckPlan.mode, "incremental");
+    assert.deepEqual(
+      storageDay2CheckPlan.suites.map((s) => ({ id: s.id, runModel: s.runModel, runTraces: s.runTraces })),
+      [{ id: "storage-day2", runModel: false, runTraces: true }]
     );
 
     const newSuitePlan = makeBranch("new-suite", () => {
@@ -686,6 +698,7 @@ function testTraceChecksAndMutations() {
   runUploadPackChecks(realTraces);
   runTlsBootChecks(realTraces);
   runFluxChecks(realTraces);
+  runStorageDay2Checks(realTraces);
 
   withTempDir((tmp) => {
     copyTree(realTraces, path.join(tmp, "traces"));
@@ -735,6 +748,43 @@ function testTraceChecksAndMutations() {
       path.join(fluxSwapTraces, "flux_01_late_response_reordering.ndjson")
     );
     assert.throws(() => runFluxChecks(fluxSwapTraces), /missing step|forbidden/);
+
+    const storageSelTraces = path.join(tmp, "storage-sel-traces");
+    copyTree(realTraces, storageSelTraces);
+    const s5Path = path.join(storageSelTraces, "storage_05_same_slot_same_size_swap_blocks_wipe.ndjson");
+    const s5Lines = fs
+      .readFileSync(s5Path, "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l));
+    const mutatedS5 = s5Lines.map((entry, idx) => {
+      if (idx === 1 && entry.state?.gitDiskSelector) {
+        entry.state.gitDiskSelector.id_d1 = "SlotByPath";
+      }
+      return JSON.stringify(entry);
+    });
+    fs.writeFileSync(s5Path, mutatedS5.join("\n") + "\n", "utf8");
+    assert.throws(() => runStorageDay2Checks(storageSelTraces), /SlotByPath selector/);
+
+    const storageFenceTraces = path.join(tmp, "storage-fence-traces");
+    copyTree(realTraces, storageFenceTraces);
+    const s4Path = path.join(storageFenceTraces, "storage_04_drain_pending_pvc_race_abort_and_tombstone.ndjson");
+    const s4Lines = fs
+      .readFileSync(s4Path, "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l));
+    s4Lines[s4Lines.length - 1].state.admissionFenceActive["nfs-nas"] = false;
+    fs.writeFileSync(s4Path, s4Lines.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
+    assert.throws(() => runStorageDay2Checks(storageFenceTraces), /tombstoned pool nfs-nas/);
+
+    const storageSwapTraces = path.join(tmp, "storage-swap-traces");
+    copyTree(realTraces, storageSwapTraces);
+    fs.copyFileSync(
+      path.join(storageSwapTraces, "storage_05_same_slot_same_size_swap_blocks_wipe.ndjson"),
+      path.join(storageSwapTraces, "storage_04_drain_pending_pvc_race_abort_and_tombstone.ndjson")
+    );
+    assert.throws(() => runStorageDay2Checks(storageSwapTraces), /missing step|invariant violated/);
   });
 }
 
