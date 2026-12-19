@@ -563,18 +563,25 @@ sequenceDiagram
          name: default
          namespace: default
      ```
-   - **관리 테넌트별 명시적 GitOps `RoleBinding`**: `ark-control-plane`은 `maybePrependNamespaceOp`와 기동 시 `BootstrapManagedTenantPolicies`에서 제외되지 않은 각 관리 테넌트마다 `tenants/<tenant>/cdi-clone-rbac.yaml`(`RoleBinding/ark-images/ark-cdi-clone-<tenant>`, `roleRef: ClusterRole/ark-cdi-image-cloner`, 단일 주체 `ServiceAccount <tenant>/default`, `kustomize.toolkit.fluxcd.io/prune: disabled`)을 발행해 Flux `Kustomization/ark-tenants`로 적용한다. 미관리/시스템 네임스페이스(`kube-system` 등)는 계속 클론 권한 `no`를 유지하며, 추가 `ark-control-plane` RBAC는 필요 없다.
+   - **관리 테넌트별 명시적 GitOps `RoleBinding`**: `ark-control-plane`은 `maybePrependNamespaceOp`와 기동 시 `BootstrapManagedTenantPolicies`에서 제외 네임스페이스(`default`·`ark-images`·시스템 NS)를 제외한 각 관리 테넌트마다 `tenants/<tenant>/cdi-clone-rbac.yaml`(`apiVersion: rbac.authorization.k8s.io/v1`, `RoleBinding/ark-images/ark-cdi-clone-<tenant>`, `roleRef: ClusterRole/ark-cdi-image-cloner`, 단일 주체 `ServiceAccount <tenant>/default`, `kustomize.toolkit.fluxcd.io/prune: disabled`)을 발행해 Flux `Kustomization/ark-tenants`로 적용한다. 생성·파싱 양쪽에서 `ark-images`를 포함해 제외 네임스페이스를 거부하고 `apiVersion` 및 `prune: disabled`를 강제한다. 미관리/시스템/이미지 네임스페이스(`kube-system`, `ark-images` 등)는 계속 클론 권한 `no`를 유지하며, 추가 `ark-control-plane` RBAC는 필요 없다.
+   - **관리 테넌트 해제(Offboarding) 시 클론 RBAC 회수 절차 및 검증**: `prune: disabled`는 타임머신 롤백이나 일시적 워크로드 삭제 시 실행 중인 VM 및 진행 중인 복제 보호를 위해 유지한다. 따라서 관리 해제 시 Git 파일만 삭제하면 `RoleBinding/ark-images/ark-cdi-clone-<tenant>`가 클러스터에 잔존하여 같은 이름의 네임스페이스가 재생성될 때 `default` SA에 클론 권한이 다시 부여될 수 있다. 테넌트 관리 해제 시 반드시 다음 순서로 회수한다:
+     1. 해당 테넌트의 모든 워크로드·`DataVolume`을 삭제하고 진행 중인 복제가 `0`건인지 확인한다.
+     2. `state.git`에서 `tenants/<tenant>/`(`tenants/<tenant>/cdi-clone-rbac.yaml` 포함)를 제거하고 `Kustomization/ark-tenants`가 새 커밋을 조정 완료하여 Flux가 바인딩을 재적용하지 않도록 확인한다.
+     3. `ark-images` 네임스페이스의 라이브 `RoleBinding`을 명시적으로 삭제한다: `kubectl delete rolebinding -n ark-images ark-cdi-clone-<tenant> --ignore-not-found` (네임스페이스 자체를 폐기하는 경우 함께 삭제).
+     4. 동일 이름 네임스페이스를 재생성하기 전에 반드시 회수 완료를 검증한다: `kubectl get rolebinding -n ark-images ark-cdi-clone-<tenant>`가 `NotFound`를 반환하고, `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:<tenant>:default`가 **`no`**여야 한다.
    - `ServerSideDryRunner` 검증 시 테넌트 네임스페이스의 `VirtualMachine` 생성 권한은 기존처럼 요청자 Impersonation으로 검증하되, 교차 네임스페이스 `DataSource` 참조 가능 여부는 `ark-control-plane` 카탈로그 상태(`IMAGE_STATUS_READY`)와 위 명시적 `ServiceAccount` 바인딩으로 통과시킨다.
    - **필수 RBAC 단위 테스트 및 라이브 클러스터 검증 게이트**:
      - 매니페스트 정적 단위 테스트(`pkg/dagverify`): `allow-tenant-clones`의 `subjects`가 정확히 위 4개 `ServiceAccount`와 일치하고 `Group`(`system:authenticated`, `system:serviceaccounts`)이 `0`개인지 검증한다.
-     - `ark-control-plane` 소유권 단위 테스트(`pkg/adapters`): `tenants/<tenant>/cdi-clone-rbac.yaml`이 `metadata.namespace: ark-images`, `metadata.name: ark-cdi-clone-<tenant>`, `ark.cloud/tenant: <tenant>`, 단일 `ServiceAccount <tenant>/default`(`apiGroup` 없음)만 허용하고 제외 네임스페이스/Group/추가 주체/변조를 거부하는지 검증한다.
+     - `ark-control-plane` 소유권 단위 테스트(`pkg/adapters`): `tenants/<tenant>/cdi-clone-rbac.yaml`이 `apiVersion: rbac.authorization.k8s.io/v1`, `metadata.namespace: ark-images`, `metadata.name: ark-cdi-clone-<tenant>`, `ark.cloud/tenant: <tenant>`, `kustomize.toolkit.fluxcd.io/prune: disabled`, 단일 `ServiceAccount <tenant>/default`(`apiGroup` 없음)만 허용하고 제외 네임스페이스(`default`·`ark-images`·시스템 NS)/잘못된 `apiVersion`/누락·변조 `prune`/Group/추가 주체/변조를 거부하는지 검증한다.
      - 라이브 클러스터 `kubectl auth can-i` 검증 매트릭스:
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:kubevirt:kubevirt-controller` → **`yes`**
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:flux-system:kustomize-controller` → **`yes`**
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:ark-system:ark-control-plane` → **`yes`**
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:default:default` → **`yes`**
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:prod-core:default` (관리 테넌트 `cdi-clone-rbac.yaml` 적용 후) → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:ark-images:default` → **`no`**
        - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:unmanaged-ns:default` → **`no`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:<decommissioned-tenant>:default` (관리 해제 및 `RoleBinding` 회수 후) → **`no`**
 
 ### 4.2 3대 이미지 인제스트 경로 상세 계약
 
@@ -688,7 +695,8 @@ sequenceDiagram
 
 | 주체 (`ServiceAccount`) | 스코프 / 바인딩 | API Group & Resources | Verbs (`resourceNames` / 조건 제한) | 용도 |
 | :--- | :--- | :--- | :--- | :--- |
-| `SA/kubevirt/virt-controller`<br>`SA/flux-system/kustomize-controller`<br>`SA/ark-system/ark-control-plane` | `RoleBinding/ark-images/allow-tenant-clones` | `cdi.kubevirt.io`: `datavolumes/source` | `create` *(오직 위 3개 SA만 허용; 테넌트 SA 전면 차단)* | 승인된 카탈로그 이미지 교차 네임스페이스 클론 |
+| `SA/kubevirt/kubevirt-controller`<br>`SA/flux-system/kustomize-controller`<br>`SA/ark-system/ark-control-plane`<br>`SA/default/default` | `RoleBinding/ark-images/allow-tenant-clones` | `cdi.kubevirt.io`: `datavolumes/source` | `create` *(정적 부트스트랩 4개 SA 전용; 와일드카드 Group·`ark-images`·시스템·미관리 NS 전면 차단)* | 승인된 카탈로그 이미지 교차 네임스페이스 클론 (기본/컨트롤러) |
+| `SA/<tenant>/default` | `RoleBinding/ark-images/ark-cdi-clone-<tenant>` (`tenants/<tenant>/cdi-clone-rbac.yaml`, `apiVersion: rbac.authorization.k8s.io/v1`, `prune: disabled`, `ark-control-plane#81` 발행) | `cdi.kubevirt.io`: `datavolumes/source` | `create` *(제외 NS `default`·`ark-images`·시스템 NS를 제외한 관리 테넌트별 단일 SA 1:1 바인딩; 관리 해제 시 Git 제거 후 `kubectl delete rolebinding -n ark-images ark-cdi-clone-<tenant>` 회수 및 `can-i == no` 검증 필수)* | KubeVirt 교차 네임스페이스 `DataSource` 검증 및 관리 테넌트 클론 |
 | `SA/ark-system/ark-control-plane` | `ClusterRole/ark-cloudinit-secret-manager` (`ClusterRoleBinding` 금지) + 테넌트별 `RoleBinding/<tenant>/ark-cloudinit-secret-manager` (`tenants/<tenant>/cloudinit-rbac.yaml`, `default`는 `ark-images.yaml`·`rbac.yaml` 정적 바인딩) | `""`: `secrets` | `create, delete, get, list` *(불변 `immutable: true` `<vm>-cloudinit-<ver>` 생성 및 무참조 버전 GC 전용; `ClusterRole/ark-control-plane` 전역 `secrets` 권한 금지, `update`/`patch` 불필요)* | 버전별 불변 `cloudInitNoCloud` Secret 생성·회수 |
 | `SA/ark-system/ark-control-plane` | `Role/ark-images/ark-images-manager` | `cdi.kubevirt.io`: `datavolumes`, `datasources`<br>`upload.cdi.kubevirt.io`: `uploadtokenrequests`<br>`""`: `persistentvolumeclaims`, `configmaps` | `get, list, watch, create, update, patch, delete` (`uploadtokenrequests`는 `create`) | 골든 이미지 청크 업로드·고정 IP URL 인제스트·OCI 카탈로그 관리 |
 | `SA/ark-system/ark-control-plane` | `Role/cdi/ark-cdi-ca-reader` | `""`: `configmaps`, `secrets` | `get` on `resourceNames: ["cdi-uploadproxy-signer-bundle"]` | `cdi-uploadproxy` 내부 TLS CA 검증 |
@@ -734,7 +742,7 @@ node ../../scripts/tla/checks/image_lifecycle.mjs
 2. **`ark-proto` (`v0.4.0` 동결 계약 — `main` 머지 완료 `713f48c`)**:
    - `common.proto`, `workload.proto`(`CloudInitInput`/`CloudInitReference`), `image.proto`(청크 업로드·완료·취소 RPC) 동결 스텁 사용.
 3. **`ark-os-image` (`ark-images.yaml` + `ark-images`/`cdi` 이그레스 차단 `NetworkPolicy` + `ClusterRole/ark-cloudinit-secret-manager`)**:
-   - Stage 2 `ark-images.yaml`: `Namespace/ark-images` + 승인된 3개 SA 전용 `RoleBinding/allow-tenant-clones` + `ark-images`/`cdi` 양쪽 `cdi-importer` 이그레스 차단 `NetworkPolicy` + `ClusterRole/ark-cloudinit-secret-manager`(`default` 네임스페이스 `RoleBinding` 전용), `pkg/dagverify` 정적 검증 추가.
+   - Stage 2 `ark-images.yaml`: `Namespace/ark-images` + 승인된 4개 SA 전용(`kubevirt/kubevirt-controller`, `flux-system/kustomize-controller`, `ark-system/ark-control-plane`, `default/default`) `RoleBinding/allow-tenant-clones` + `ark-images`/`cdi` 양쪽 `cdi-importer` 이그레스 차단 `NetworkPolicy` + `ClusterRole/ark-cloudinit-secret-manager`(`default` 네임스페이스 `RoleBinding` 전용), `pkg/dagverify` 정적 검증 추가.
 4. **`ark-control-plane` (`Validator` 수정 + 청크 `ImageService` + 고정 IP URL 임포터 + 불변 버전 `cloud-init`)**:
    - `Validator` `vpcExistsForTenant`/`subnetExistsForTenant`(상위 VPC 연쇄 검사 포함) + `CreateSubnet` 통합 + `Informer` `Subnet` `Ready=True` 동기화 판독 + 모든 Ark 생성 PVC/DataVolume 명시적 `storageClassName` 고정.
    - `pkg/images`: ConnectRPC 청크 업로드(`UploadImageChunk` 순서·크기·`io.Pipe()` `64 KiB` 중계 + QCOW2 `10 GiB` `-1/0/+1` 바이트 경계 및 오버플로 단위 테스트), 고정 IP `DialContext` + 5홉 `CheckRedirect` URL 인제스트(`source.http` 무방출), `ImageCloneReservationLock` 동시성/재시작 복구 테스트, 불변 버전 `Secret/<tenant>/<vm>-cloudinit-<ver>` 생성 및 무참조 버전 전용 GC.
@@ -743,4 +751,4 @@ node ../../scripts/tla/checks/image_lifecycle.mjs
    - `NetworksView.tsx` `"ovn-cluster"` 기본값 및 Target VPC 드롭다운 수정, `ImagesView`(4 MiB 청크 업로드·진행률·취소, URL 카탈로그 임포트, OCI 프리셋), `CreateWorkloadDrawer`(카탈로그 선택 + `CloudInitInput`) 구현.
 6. **Live E2E Verification Gate (`VM 2072 ark-lab-01`, `https://192.168.200.72:30443`)**:
    - **고착 VM 회귀 복구 E2E**: 기존 깨진 `Subnet/test`(`spec.vpc: "vpc-prod"`)의 `Synced: false` / `PARENT_VPC_NOT_FOUND` 진단 및 연쇄 차단 확인 → `Subnet/test`를 `"ovn-cluster"`로 교체 복구 → **원래 고착된 동일 `VirtualMachine/prod-core/test`가 `Running`에 도달함**을 검증한다.
-   - `kubectl auth can-i`로 3개 승인 SA 외 테넌트 SA 클론 거부 확인, 신규 `ovn-cluster` 서브넷 + 불변 버전 `cloud-init` VM 실제 `Running` 부팅 및 Secret 회전/GC 확인, 청크 업로드·URL 임포트(리다이렉트/메타데이터 차단 포함)·OCI 등록 검증.
+   - `kubectl auth can-i`로 4개 정적 승인 SA 및 관리 테넌트별 `default` SA 허용(`yes`), `ark-images`·미관리/시스템 NS 및 관리 해제 회수 완료 테넌트 SA 클론 거부(`no`) 확인, 신규 `ovn-cluster` 서브넷 + 불변 버전 `cloud-init` VM 실제 `Running` 부팅 및 Secret 회전/GC 확인, 청크 업로드·URL 임포트(리다이렉트/메타데이터 차단 포함)·OCI 등록 검증.
