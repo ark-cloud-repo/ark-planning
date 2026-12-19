@@ -740,16 +740,16 @@ sequenceDiagram
    - `ServiceAccount/ark-system/ark-disk-probe`에는 **어떠한 Kubernetes `Role`이나 `ClusterRole`도 바인딩하지 않는다**(K8s API 쓰기·열람 권한 `0`).
    - `automountServiceAccountToken: false`로 기본 토큰을 끄고, `audience: "ark-disk-probe"`(`expirationSeconds: 3600`)가 지정된 투영(Projected) ServiceAccount 토큰 볼륨과 내부 TLS CA 번들만 읽기 전용으로 마운트한다.
    - 컨테이너 보안 컨텍스트: `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities: {drop: ["ALL"]}`, `hostPID: false`, `hostNetwork: false`.
-   - 호스트 읽기 전용 마운트(원시 `/dev/sdX` 블록 디바이스 노드는 절대 마운트하지 않음): `/sys` → `/host/sys:ro`, `/run/udev/data` → `/host/udev:ro`, `/dev/disk` → `/host/dev-disk:ro`, `/var` → `/host/var:ro` (`HostToContainer` `mountinfo` 파싱 전용).
+   - 호스트 읽기 전용 마운트(원시 `/dev/sdX` 블록 디바이스 노드 및 호스트 `/var` 파일 트리는 절대 마운트하지 않음): `/sys` → `/host/sys:ro`, `/run/udev/data` → `/host/udev:ro`, `/dev/disk` → `/host/dev-disk:ro`, `/proc/1/mountinfo`(`type: File`) → `/host/mountinfo:ro`. 4개 호스트 마운트 모두 `readOnly: true`, `mountPropagation: None`, `recursiveReadOnly: Enabled`를 강제해 하위 마운트 쓰기를 원천 차단한다. 또한 기본 Talos `v1.9.5` `baseline` PSA가 읽기 전용 `hostPath` 볼륨을 거부하지 않도록 `Namespace/ark-system`에 `pod-security.kubernetes.io/enforce: privileged`(`audit`/`warn: baseline`, `kustomize.toolkit.fluxcd.io/prune: disabled`)를 선언하고, 비루트 `65532` 컨테이너 보안 컨텍스트는 `dagverify`로 강제한다.
 2. **`NodeDiskProbeService.ReportNodeDisks` 노드 귀속 검증**:
    - 프로브 파드가 `15s` 주기 및 디바이스 변화 감지 시 `ReportNodeDisks`를 호출하면, `ark-control-plane`은 `authentication.k8s.io/v1` **`TokenReview`(`audiences: ["ark-disk-probe"]`)**로 토큰을 검증한 뒤 `extra["authentication.kubernetes.io/pod-name"]` 및 `pod-uid`를 추출하여 `ark-system` 파드 객체의 **`pod.UID == tokenPodUID`**, `pod.Spec.ServiceAccountName == "ark-disk-probe"`, `pod.DeletionTimestamp == nil`, **`pod.Spec.NodeName == req.NodeName`**을 대조한다. 타 노드 이름을 사칭한 보고서는 즉시 `PERMISSION_DENIED`로 거부된다(`SMUT-6`).
 3. **`NodeDiskProbeService.ProbeNodeDisks` 동기 라이브 재검증**:
-   - 각 `ark-disk-probe` 파드는 내부 mTLS/투영 토큰(`audience: "ark-disk-probe-query"`, `system:serviceaccount:ark-system:ark-control-plane` 전용) 리스너에서 `ProbeNodeDisks`만 노출하며, 호출 즉시 `/host/sys`, `/host/udev`, `/host/dev-disk`, `/proc/self/mountinfo`를 캐시 없이 실시간 재스캔해 반환한다.
+   - 각 `ark-disk-probe` 파드는 내부 mTLS/투영 토큰(`audience: "ark-disk-probe-query"`, `system:serviceaccount:ark-system:ark-control-plane` 전용) 리스너에서 `ProbeNodeDisks`만 노출하며, 호출 즉시 `/host/sys`, `/host/udev`, `/host/dev-disk`, `/host/mountinfo`(`--mountinfo-path=/host/mountinfo`, 호스트 `/proc/1/mountinfo` 읽기 전용 바인드)를 캐시 없이 실시간 재스캔해 반환한다.
 
 ### 4.2 하드웨어 고유 `stable_id` 전용 강제(`bus_path`/`by-path` 폴백 전면 금지), 4중 `OS_PROTECTED` 잠금 & 동일 슬롯·동일 용량 교체 방어
 
 1. **`DISK_CLASSIFICATION_OS_PROTECTED` 4중 잠금 (`OSDiskNeverClaimedOrMutated`)**:
-   - (a) `/proc/self/mountinfo`에서 `/host/var`(`EPHEMERAL`) 또는 `/system/state`를 뒷받침하는 `major:minor`의 부모 디스크,
+   - (a) `/host/mountinfo`(호스트 `/proc/1/mountinfo`)에서 `/var`(`EPHEMERAL`) 또는 `/system/state`를 뒷받침하는 `major:minor`의 부모 디스크,
    - (b) `/host/dev-disk/by-partlabel/{EFI,BIOS,BOOT,META,STATE,EPHEMERAL,CIDATA}` 또는 `by-label/{EFI,BOOT,STATE,EPHEMERAL,CIDATA}`의 부모 디스크,
    - (c) `/sys/block/<dev>/ro == "1"` 또는 `size_bytes < 1 GiB`,
    - (d) 노드의 유일한 물리 디스크(`len(nodePhysicalDisks) <= 1`).
