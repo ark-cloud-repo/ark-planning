@@ -517,8 +517,9 @@ sequenceDiagram
 1. **`WaitForFirstConsumer` 데드락 방지 및 명시적 `storageClassName` 고정**:
    - `CDI`는 `HonorWaitForFirstConsumer`를 활성화하고 있으며 기본 `local-path`는 `WaitForFirstConsumer`다. 소비자 파드가 없는 골든 이미지가 `PendingFirstConsumer`에 멈추지 않도록 `ark-images`에 생성하는 **모든 골든 `DataVolume`에 `metadata.annotations["cdi.kubevirt.io/storage.bind.immediate.requested"] = "true"`와 비어 있지 않은 명시적 `spec.storage.storageClassName`을 강제**한다.
 2. **최소 권한 교차 네임스페이스 CDI 클론 RBAC (`LeastPrivilegeCloneRBAC`)**:
-   - `system:authenticated`나 `system:serviceaccounts` 같은 와일드카드 그룹은 절대 바인딩하지 않는다. 임의의 테넌트 주체나 서비스 계정이 `ark-images`의 `datavolumes/source`를 직접 복제할 수 있으면 `ark-control-plane`의 `IMAGE_STATUS_READY` 사전 검사와 Section 4.3의 **`ImageCloneReservationLock`** 기반 삭제·복제 예약 직렬화(`active_clones`)를 우회할 수 있기 때문이다.
-   - `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`은 **오직 승인된 3개 컨트롤러 `ServiceAccount`만** `RoleBinding/ark-images/allow-tenant-clones`에 바인딩한다:
+   - `system:authenticated`나 `system:serviceaccounts` 같은 와일드카드 그룹은 절대 바인딩하지 않는다. 임의의 미관리 주체나 서비스 계정이 `ark-images`의 `datavolumes/source`를 직접 복제할 수 있으면 `ark-control-plane`의 `IMAGE_STATUS_READY` 사전 검사와 Section 4.3의 **`ImageCloneReservationLock`** 기반 삭제·복제 예약 직렬화(`active_clones`)를 우회할 수 있기 때문이다.
+   - 단, KubeVirt `virtualmachine-validator.kubevirt.io`(`vms-admitter.go`)는 교차 네임스페이스 `dataVolumeTemplates[].spec.sourceRef`(`DataSource`)를 검증할 때 별도 게스트 `ServiceAccount` 볼륨이 없으면 **`system:serviceaccount:<vm-namespace>:default`**의 `ark-images` 내 `cdi.kubevirt.io/datavolumes/source` `create` 권한을 `SubjectAccessReview`로 검사한다.
+   - 이에 따라 부트스트랩 `ark-os-image/bootstrap/stage-2-kubevirt/ark-images.yaml`은 **오직 승인된 4개 `ServiceAccount`만** `RoleBinding/ark-images/allow-tenant-clones`에 바인딩한다(`kubevirt/kubevirt-controller` 실제 파드 SA + `flux-system/kustomize-controller` + `ark-system/ark-control-plane` + 기본 테넌트/신규 테넌트 폴백 드라이런용 `default/default`):
      ```yaml
      apiVersion: v1
      kind: Namespace
@@ -550,7 +551,7 @@ sequenceDiagram
        name: ark-cdi-image-cloner
      subjects:
        - kind: ServiceAccount
-         name: virt-controller
+         name: kubevirt-controller
          namespace: kubevirt
        - kind: ServiceAccount
          name: kustomize-controller
@@ -558,15 +559,22 @@ sequenceDiagram
        - kind: ServiceAccount
          name: ark-control-plane
          namespace: ark-system
+       - kind: ServiceAccount
+         name: default
+         namespace: default
      ```
-   - `ServerSideDryRunner` 검증 시 테넌트 네임스페이스의 `VirtualMachine` 생성 권한은 기존처럼 요청자 Impersonation으로 검증하되, 교차 네임스페이스 `DataSource` 참조 가능 여부는 `ark-control-plane` 카탈로그 상태(`IMAGE_STATUS_READY`)와 자체 SA 권한으로 검증한다.
+   - **관리 테넌트별 명시적 GitOps `RoleBinding`**: `ark-control-plane`은 `maybePrependNamespaceOp`와 기동 시 `BootstrapManagedTenantPolicies`에서 제외되지 않은 각 관리 테넌트마다 `tenants/<tenant>/cdi-clone-rbac.yaml`(`RoleBinding/ark-images/ark-cdi-clone-<tenant>`, `roleRef: ClusterRole/ark-cdi-image-cloner`, 단일 주체 `ServiceAccount <tenant>/default`, `kustomize.toolkit.fluxcd.io/prune: disabled`)을 발행해 Flux `Kustomization/ark-tenants`로 적용한다. 미관리/시스템 네임스페이스(`kube-system` 등)는 계속 클론 권한 `no`를 유지하며, 추가 `ark-control-plane` RBAC는 필요 없다.
+   - `ServerSideDryRunner` 검증 시 테넌트 네임스페이스의 `VirtualMachine` 생성 권한은 기존처럼 요청자 Impersonation으로 검증하되, 교차 네임스페이스 `DataSource` 참조 가능 여부는 `ark-control-plane` 카탈로그 상태(`IMAGE_STATUS_READY`)와 위 명시적 `ServiceAccount` 바인딩으로 통과시킨다.
    - **필수 RBAC 단위 테스트 및 라이브 클러스터 검증 게이트**:
-     - 매니페스트 정적 단위 테스트(`pkg/dagverify`): `allow-tenant-clones`의 `subjects`가 정확히 위 3개 `ServiceAccount`와 일치하고 `Group`(`system:authenticated`, `system:serviceaccounts`)이 `0`개인지 검증한다.
+     - 매니페스트 정적 단위 테스트(`pkg/dagverify`): `allow-tenant-clones`의 `subjects`가 정확히 위 4개 `ServiceAccount`와 일치하고 `Group`(`system:authenticated`, `system:serviceaccounts`)이 `0`개인지 검증한다.
+     - `ark-control-plane` 소유권 단위 테스트(`pkg/adapters`): `tenants/<tenant>/cdi-clone-rbac.yaml`이 `metadata.namespace: ark-images`, `metadata.name: ark-cdi-clone-<tenant>`, `ark.cloud/tenant: <tenant>`, 단일 `ServiceAccount <tenant>/default`(`apiGroup` 없음)만 허용하고 제외 네임스페이스/Group/추가 주체/변조를 거부하는지 검증한다.
      - 라이브 클러스터 `kubectl auth can-i` 검증 매트릭스:
-       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:kubevirt:virt-controller` → **`yes`**
-       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:flux-system:kustomize-controller` → **`yes`**
-       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:ark-system:ark-control-plane` → **`yes`**
-       - `kubectl auth can-i create datavolumes/source -n ark-images --as=system:serviceaccount:prod-core:default` → **`no`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:kubevirt:kubevirt-controller` → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:flux-system:kustomize-controller` → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:ark-system:ark-control-plane` → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:default:default` → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:prod-core:default` (관리 테넌트 `cdi-clone-rbac.yaml` 적용 후) → **`yes`**
+       - `kubectl auth can-i create datavolumes.cdi.kubevirt.io --subresource=source -n ark-images --as=system:serviceaccount:unmanaged-ns:default` → **`no`**
 
 ### 4.2 3대 이미지 인제스트 경로 상세 계약
 
