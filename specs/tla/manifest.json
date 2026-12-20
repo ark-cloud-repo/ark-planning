@@ -202,6 +202,40 @@
         "traces/storage_07_drain_prefence_inflight_persist_abort_and_quiesced_tombstone.ndjson"
       ],
       "traceCheck": "scripts/tla/checks/storage_day2.mjs"
+    },
+    {
+      "id": "plugin-lifecycle",
+      "tla": "PluginLifecycle.tla",
+      "cfg": "PluginLifecycle.cfg",
+      "traces": [
+        "traces/plugin_01_enable_secret_reconcile_and_disable_uninstall.ndjson",
+        "traces/plugin_02_rapid_disable_reenable_race_blocks_orphan_delete.ndjson",
+        "traces/plugin_03_jev_adoption_dynamic_routing_and_crash_recovery.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/plugin_lifecycle.mjs"
+    },
+    {
+      "id": "warm-migration",
+      "tla": "WarmMigration.tla",
+      "cfg": "WarmMigration.cfg",
+      "traces": [
+        "traces/migration_01_proxmox_happy_path_cutover_and_complete.ndjson",
+        "traces/migration_02_precutover_rollback_and_orphan_dv_cleanup.ndjson",
+        "traces/migration_03_mac_ip_conflict_fence_and_crash_resume.ndjson",
+        "traces/migration_04_post_cutover_failure_forbids_unsafe_rollback.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/warm_migration.mjs"
+    },
+    {
+      "id": "faas-scale-to-zero",
+      "tla": "FaasScaleToZero.tla",
+      "cfg": "FaasScaleToZero.cfg",
+      "traces": [
+        "traces/faas_01_cold_start_coalescing_and_max_concurrency.ndjson",
+        "traces/faas_02_idle_sweep_race_with_incoming_acquire.ndjson",
+        "traces/faas_03_pod_readiness_timeout_recovery_and_kata_handler.ndjson"
+      ],
+      "traceCheck": "scripts/tla/checks/faas_scale_to_zero.mjs"
     }
   ]
 }
