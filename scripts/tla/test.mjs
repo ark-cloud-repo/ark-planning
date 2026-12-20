@@ -4,11 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runFaasScaleToZeroChecks } from "./checks/faas_scale_to_zero.mjs";
 import { runFluxChecks } from "./checks/flux.mjs";
 import { runImageLifecycleChecks } from "./checks/image_lifecycle.mjs";
+import { runPluginLifecycleChecks } from "./checks/plugin_lifecycle.mjs";
 import { runStorageDay2Checks } from "./checks/storage_day2.mjs";
 import { runTlsBootChecks } from "./checks/tlsboot.mjs";
 import { runUploadPackChecks } from "./checks/uploadpack.mjs";
+import { runWarmMigrationChecks } from "./checks/warm_migration.mjs";
 import {
   computePlan,
   extractTlaDependencies,
@@ -62,8 +65,8 @@ function testRealManifest() {
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.everystateVersion, "0.4.6");
   const totalTraces = manifest.suites.reduce((sum, s) => sum + s.traces.length, 0);
-  assert.equal(manifest.suites.length, 16);
-  assert.equal(totalTraces, 88);
+  assert.equal(manifest.suites.length, 19);
+  assert.equal(totalTraces, 98);
   const uploadSuite = manifest.suites.find((s) => s.id === "upload-pack-budget");
   assert.equal(uploadSuite.traceCheck, "scripts/tla/checks/uploadpack.mjs");
   const bootSuite = manifest.suites.find((s) => s.id === "tls-bootstrap-sync");
@@ -74,6 +77,12 @@ function testRealManifest() {
   assert.equal(imageSuite.traceCheck, "scripts/tla/checks/image_lifecycle.mjs");
   const storageDay2Suite = manifest.suites.find((s) => s.id === "storage-day2");
   assert.equal(storageDay2Suite.traceCheck, "scripts/tla/checks/storage_day2.mjs");
+  const pluginSuite = manifest.suites.find((s) => s.id === "plugin-lifecycle");
+  assert.equal(pluginSuite.traceCheck, "scripts/tla/checks/plugin_lifecycle.mjs");
+  const warmMigSuite = manifest.suites.find((s) => s.id === "warm-migration");
+  assert.equal(warmMigSuite.traceCheck, "scripts/tla/checks/warm_migration.mjs");
+  const faasSuite = manifest.suites.find((s) => s.id === "faas-scale-to-zero");
+  assert.equal(faasSuite.traceCheck, "scripts/tla/checks/faas_scale_to_zero.mjs");
 }
 
 function testCompletenessNegativeFixtures() {
@@ -339,7 +348,7 @@ function testGitIncrementalPlanning() {
       fs.appendFileSync(path.join(repo, ".github/workflows/release.yml"), "\n");
     });
     assert.equal(workflowPlan.mode, "full");
-    assert.equal(workflowPlan.suites.length, 16);
+    assert.equal(workflowPlan.suites.length, 19);
     assert.equal(workflowPlan.suites.every((s) => s.allowCache === false && s.saveCache === true), true);
 
     const runnerPlan = makeBranch("runner-edit", () => {
@@ -460,7 +469,7 @@ function testGitIncrementalPlanning() {
     git(repo, "commit", "-m", "delete extra json");
     const extraDeletePlan = computePlan({ repoRoot: repo, eventName: "pull_request", baseRef: "extra-file-base" });
     assert.equal(extraDeletePlan.mode, "full");
-    assert.equal(extraDeletePlan.suites.length, 16);
+    assert.equal(extraDeletePlan.suites.length, 19);
     assert.equal(extraDeletePlan.suites.every((s) => s.allowCache === false), true);
 
     git(repo, "checkout", "-b", "shared-cfg-base", "main");
@@ -694,6 +703,9 @@ function testTraceChecksAndMutations() {
   runFluxChecks(realTraces);
   runImageLifecycleChecks(realTraces);
   runStorageDay2Checks(realTraces);
+  runPluginLifecycleChecks(realTraces);
+  runWarmMigrationChecks(realTraces);
+  runFaasScaleToZeroChecks(realTraces);
 
   withTempDir((tmp) => {
     copyTree(realTraces, path.join(tmp, "traces"));
@@ -743,6 +755,16 @@ function testTraceChecksAndMutations() {
       path.join(fluxSwapTraces, "flux_01_late_response_reordering.ndjson")
     );
     assert.throws(() => runFluxChecks(fluxSwapTraces), /missing step|forbidden/);
+
+    const phase7Tampered = path.join(tmp, "phase7-tampered-traces");
+    copyTree(realTraces, phase7Tampered);
+    const plugin01Path = path.join(phase7Tampered, "plugin_01_enable_secret_reconcile_and_disable_uninstall.ndjson");
+    const plugin01Lines = fs.readFileSync(plugin01Path, "utf8").trim().split(/\r?\n/);
+    const plugin01Obj = JSON.parse(plugin01Lines[0]);
+    plugin01Obj.state.rpcExposedSecretValue = true;
+    plugin01Lines[0] = JSON.stringify(plugin01Obj);
+    fs.writeFileSync(plugin01Path, plugin01Lines.join("\n") + "\n", "utf8");
+    assert.throws(() => runPluginLifecycleChecks(phase7Tampered), /Trace content mismatch/);
   });
 }
 
